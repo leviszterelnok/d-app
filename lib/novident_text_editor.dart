@@ -147,6 +147,25 @@ class _NovidentTextEditorState extends State<NovidentTextEditor> {
               child: NovidentEditor(
                 editorState: _editorState,
                 autoFocus: true,
+                styles: NovidentStylesConfig(
+                  registry: kDefaultStyleRegistry,
+                  defaultStyle: kDefaultBaseStyle.merge(
+                    NovidentStyleDefinition(
+                      id: kDefaultBaseStyle.id,
+                      name: kDefaultBaseStyle.name,
+                      fontSize: 18,
+                      textColor: widget.textColor,
+                    ),
+                  ),
+                ),
+                blockComponentBuilders: {
+                  ...standardBlockComponentBuilderMap,
+                  ParagraphBlockKeys.type: ParagraphBlockComponentBuilder(
+                    configuration: standardBlockComponentConfiguration.copyWith(
+                      placeholderText: (_) => ' ',
+                    ),
+                  ),
+                },
                 editorStyle:
                     widget.mobile
                         ? EditorStyle.mobile(

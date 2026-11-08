@@ -15,13 +15,13 @@ class TodoReminderService {
   static final instance = TodoReminderService._();
 
   final _notifications = FlutterLocalNotificationsPlugin();
-  final _linuxTimers = <int, Timer>{};
+  final _linuxTimers = <String, Timer>{};
   final error = ValueNotifier<Object?>(null);
   bool _initialized = false;
 
-  int _notificationId(String taskId) {
+  int _notificationId(String reminderKey) {
     var hash = 0x811c9dc5;
-    for (final unit in taskId.codeUnits) {
+    for (final unit in reminderKey.codeUnits) {
       hash = ((hash ^ unit) * 0x01000193) & 0x7fffffff;
     }
     return hash;
@@ -43,15 +43,29 @@ class TodoReminderService {
   }
 
   Future<bool> synchronize(List<WorkspaceTodo> todos) async {
-    final reminders =
-        todos
-            .where(
-              (task) =>
-                  !task.isComplete &&
-                  task.reminderAt != null &&
-                  task.reminderAt!.isAfter(DateTime.now()),
-            )
-            .toList();
+    final now = DateTime.now();
+    final reminders = [
+      for (final task in todos)
+        if (!task.isComplete) ...[
+          if (task.reminderAt case final reminderAt?
+              when reminderAt.isAfter(now))
+            _ScheduledTodoReminder(
+              key: '${task.id}:notification',
+              taskId: task.id,
+              scheduledAt: reminderAt,
+              body: task.title,
+            ),
+          if (task.dueAt case final dueAt?)
+            for (final offset in task.reminderOffsetsMinutes)
+              if (dueAt.subtract(Duration(minutes: offset)).isAfter(now))
+                _ScheduledTodoReminder(
+                  key: '${task.id}:due:$offset',
+                  taskId: task.id,
+                  scheduledAt: dueAt.subtract(Duration(minutes: offset)),
+                  body: '${task.title} · ${_offsetLabel(offset)} a határidőig',
+                ),
+        ],
+    ];
     if (reminders.isEmpty && !_initialized) return true;
     if (!_initialized) await initialize();
 
@@ -64,13 +78,13 @@ class TodoReminderService {
       final permitted = await android?.requestNotificationsPermission();
       if (permitted == false) return false;
       await _notifications.cancelAllPendingNotifications();
-      for (final task in reminders) {
+      for (final reminder in reminders) {
         await _notifications.zonedSchedule(
-          id: _notificationId(task.id),
-          title: 'Emlékeztető',
-          body: task.title,
+          id: _notificationId(reminder.key),
+          title: 'Feladat értesítés',
+          body: reminder.body,
           scheduledDate: timezone.TZDateTime.from(
-            task.reminderAt!,
+            reminder.scheduledAt,
             timezone.local,
           ),
           notificationDetails: const NotificationDetails(
@@ -83,7 +97,7 @@ class TodoReminderService {
             ),
           ),
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-          payload: task.id,
+          payload: reminder.taskId,
         );
       }
     } else if (Platform.isLinux) {
@@ -91,12 +105,12 @@ class TodoReminderService {
         timer.cancel();
       }
       _linuxTimers.clear();
-      for (final task in reminders) {
-        final id = _notificationId(task.id);
-        _linuxTimers[id] = Timer(
-          task.reminderAt!.difference(DateTime.now()),
+      for (final reminder in reminders) {
+        final id = _notificationId(reminder.key);
+        _linuxTimers[reminder.key] = Timer(
+          reminder.scheduledAt.difference(DateTime.now()),
           () {
-            unawaited(_showLinuxReminder(id, task.title));
+            unawaited(_showLinuxReminder(id, reminder.body));
           },
         );
       }
@@ -109,7 +123,7 @@ class TodoReminderService {
     try {
       await _notifications.show(
         id: id,
-        title: 'Emlékeztető',
+        title: 'Feladat értesítés',
         body: title,
         notificationDetails: const NotificationDetails(
           linux: LinuxNotificationDetails(
@@ -129,4 +143,28 @@ class TodoReminderService {
     _linuxTimers.clear();
     error.dispose();
   }
+}
+
+class _ScheduledTodoReminder {
+  const _ScheduledTodoReminder({
+    required this.key,
+    required this.taskId,
+    required this.scheduledAt,
+    required this.body,
+  });
+
+  final String key;
+  final String taskId;
+  final DateTime scheduledAt;
+  final String body;
+}
+
+String _offsetLabel(int minutes) {
+  if (minutes % 1440 == 0) {
+    return '${minutes ~/ 1440} nappal';
+  }
+  if (minutes % 60 == 0) {
+    return '${minutes ~/ 60} órával';
+  }
+  return '$minutes perccel';
 }

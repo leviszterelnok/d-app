@@ -895,19 +895,25 @@ extension on _ShortcutAction {
 }
 
 const _defaultShortcutBindings = <_ShortcutAction, String>{
-  _ShortcutAction.launcher: 'meta+space',
-  _ShortcutAction.close: 'alt+f4',
-  _ShortcutAction.minimize: 'meta+down',
-  _ShortcutAction.maximize: 'meta+up',
-  _ShortcutAction.switchWindow: 'alt+tab',
-  _ShortcutAction.lock: 'ctrl+shift+l',
-  _ShortcutAction.save: 'ctrl+s',
-  _ShortcutAction.refreshFiles: 'ctrl+r',
-  _ShortcutAction.newText: 'ctrl+n',
+  _ShortcutAction.launcher: 'super+space',
+  _ShortcutAction.close: 'super+q',
+  _ShortcutAction.minimize: 'super+down',
+  _ShortcutAction.maximize: 'super+up',
+  _ShortcutAction.switchWindow: 'super+tab',
+  _ShortcutAction.lock: 'super+l',
+  _ShortcutAction.save: 'super+s',
+  _ShortcutAction.refreshFiles: 'super+r',
+  _ShortcutAction.newText: 'super+n',
+};
+
+const _superModifierNames = <String, String>{
+  'meta': 'Meta',
+  'ctrl': 'Ctrl',
+  'alt': 'Alt',
+  'shift': 'Shift',
 };
 
 const _shortcutKeys = <String, LogicalKeyboardKey>{
-  'super': LogicalKeyboardKey.metaLeft,
   'space': LogicalKeyboardKey.space,
   'comma': LogicalKeyboardKey.comma,
   'period': LogicalKeyboardKey.period,
@@ -985,20 +991,43 @@ const _shortcutKeys = <String, LogicalKeyboardKey>{
   '9': LogicalKeyboardKey.digit9,
 };
 
-ShortcutActivator _shortcutActivator(String binding) {
+ShortcutActivator _shortcutActivator(
+  String binding, {
+  String superKey = 'meta',
+}) {
   final parts = binding.split('+');
+  if (parts.length < 2) {
+    throw ArgumentError.value(
+      binding,
+      'binding',
+      'A shortcut needs a modifier',
+    );
+  }
   final keyName = parts.last;
   final key = _shortcutKeys[keyName];
   if (key == null) {
     throw ArgumentError.value(binding, 'binding', 'Unsupported shortcut');
   }
+  final superIsActive = parts.contains('super');
   return SingleActivator(
     key,
-    control: parts.contains('ctrl'),
-    shift: parts.contains('shift'),
-    alt: parts.contains('alt'),
-    meta: parts.contains('meta'),
+    control: parts.contains('ctrl') || (superIsActive && superKey == 'ctrl'),
+    shift: parts.contains('shift') || (superIsActive && superKey == 'shift'),
+    alt: parts.contains('alt') || (superIsActive && superKey == 'alt'),
+    meta: parts.contains('meta') || (superIsActive && superKey == 'meta'),
   );
+}
+
+String _shortcutSignature(String binding, String superKey) {
+  final parts = binding.split('+');
+  final modifiers =
+      parts
+          .take(parts.length - 1)
+          .map((modifier) => modifier == 'super' ? superKey : modifier)
+          .toSet()
+          .toList()
+        ..sort();
+  return [...modifiers, parts.last].join('+');
 }
 
 class _OSWindow {
@@ -1370,15 +1399,12 @@ class _DDesktopShellState extends State<DDesktopShell> with WindowListener {
   }
 
   Future<bool> _setShortcut(_ShortcutAction action, String binding) async {
-    if (binding == 'super' && action != _ShortcutAction.launcher) {
-      _notify(
-        'A Super önálló használata az alkalmazásindítóhoz van fenntartva.',
-      );
-      return false;
-    }
     final current = _shortcutBindings();
     if (current.entries.any(
-      (entry) => entry.key != action && entry.value == binding,
+      (entry) =>
+          entry.key != action &&
+          _shortcutSignature(entry.value, _superKey) ==
+              _shortcutSignature(binding, _superKey),
     )) {
       _notify('Ezt a billentyűparancsot már használja egy másik művelet.');
       return false;
@@ -1398,6 +1424,29 @@ class _DDesktopShellState extends State<DDesktopShell> with WindowListener {
     return true;
   }
 
+  String get _superKey {
+    final value = _profileSettings['superKey'];
+    return _superModifierNames.containsKey(value) ? value as String : 'meta';
+  }
+
+  Future<void> _setSuperKey(String value) async {
+    if (!_superModifierNames.containsKey(value)) {
+      throw ArgumentError.value(value, 'value', 'Unsupported Super modifier');
+    }
+    final signatures = <String>{};
+    for (final binding in _shortcutBindings().values) {
+      if (!signatures.add(_shortcutSignature(binding, value))) {
+        _notify('Ezzel a Super-billentyűvel két billentyűparancs ütközne.');
+        return;
+      }
+    }
+    setState(() {
+      _profileSettings = Map<String, dynamic>.from(_profileSettings)
+        ..['superKey'] = value;
+    });
+    await _persistProfile();
+  }
+
   Map<_ShortcutAction, String> _shortcutBindings() {
     final configured = _profileSettings['shortcuts'];
     return {
@@ -1405,10 +1454,11 @@ class _DDesktopShellState extends State<DDesktopShell> with WindowListener {
         action:
             configured is Map &&
                     configured[action.id] is String &&
-                    (action == _ShortcutAction.launcher ||
-                        configured[action.id] != 'super') &&
                     _isValidShortcut(configured[action.id] as String)
-                ? configured[action.id] as String
+                ? (action == _ShortcutAction.launcher &&
+                        configured[action.id] == 'super'
+                    ? 'super+space'
+                    : configured[action.id] as String)
                 : _defaultShortcutBindings[action]!,
     };
   }
@@ -1416,7 +1466,7 @@ class _DDesktopShellState extends State<DDesktopShell> with WindowListener {
   bool _isValidShortcut(String binding) {
     if (binding == 'super') return true;
     try {
-      _shortcutActivator(binding);
+      _shortcutActivator(binding, superKey: _superKey);
       return true;
     } on ArgumentError {
       return false;
@@ -1899,19 +1949,12 @@ class _DDesktopShellState extends State<DDesktopShell> with WindowListener {
   Future<void> _quickAddTodo() async {
     _closeLauncher();
     _launch(_ShellApp.todos);
-    final title = await showDialog<String>(
+    final task = await showDialog<WorkspaceTodo>(
       context: context,
-      builder: (context) => const _QuickTodoDialog(),
+      builder: (context) => const TodoEditDialog(),
     );
-    if (title == null || title.trim().isEmpty) return;
-    await _saveTodos([
-      ..._todos,
-      WorkspaceTodo(
-        id: DateTime.now().microsecondsSinceEpoch.toString(),
-        title: title.trim(),
-        createdAt: DateTime.now(),
-      ),
-    ]);
+    if (task == null) return;
+    await _saveTodos([..._todos, task]);
   }
 
   void _openLauncher({bool focus = true}) {
@@ -1992,6 +2035,8 @@ class _DDesktopShellState extends State<DDesktopShell> with WindowListener {
         parentId: parentId,
         file: file,
       );
+    } on WorkspaceBinaryFileException {
+      if (mounted) await _downloadFile(file);
     } catch (error) {
       if (mounted) setState(() => _error = _errorMessage(error));
     } finally {
@@ -2430,9 +2475,8 @@ class _DDesktopShellState extends State<DDesktopShell> with WindowListener {
     final bindings = _shortcutBindings();
     return {
       for (final entry in actions.entries)
-        if (!(entry.key == _ShortcutAction.launcher &&
-            bindings[entry.key] == 'super'))
-          _shortcutActivator(bindings[entry.key]!): entry.value,
+        _shortcutActivator(bindings[entry.key]!, superKey: _superKey):
+            entry.value,
     };
   }
 
@@ -2457,18 +2501,19 @@ class _DDesktopShellState extends State<DDesktopShell> with WindowListener {
     final oldPosition = window.position;
     final width =
         (oldSize.width + (fromLeft ? -delta.dx : delta.dx))
-            .clamp(420, bounds.width)
+            .clamp(bounds.width.clamp(1, 420), bounds.width)
             .toDouble();
+    final availableHeight = (bounds.height - 82).clamp(1, double.infinity);
     final height =
         (oldSize.height + (fromTop ? -delta.dy : delta.dy))
-            .clamp(320, bounds.height - 82)
+            .clamp(availableHeight.clamp(1, 320), availableHeight)
             .toDouble();
     final position = Offset(
       (oldPosition.dx + (fromLeft ? oldSize.width - width : 0))
-          .clamp(0, bounds.width - width)
+          .clamp(0, (bounds.width - width).clamp(0, double.infinity))
           .toDouble(),
       (oldPosition.dy + (fromTop ? oldSize.height - height : 0))
-          .clamp(0, bounds.height - 82 - height)
+          .clamp(0, (bounds.height - 82 - height).clamp(0, double.infinity))
           .toDouble(),
     );
     window
@@ -2488,16 +2533,6 @@ class _DDesktopShellState extends State<DDesktopShell> with WindowListener {
         bindings: _buildShortcutActions(),
         child: Focus(
           autofocus: true,
-          onKeyEvent: (_, event) {
-            if (_shortcutBindings()[_ShortcutAction.launcher] == 'super' &&
-                event is KeyDownEvent &&
-                (event.logicalKey == LogicalKeyboardKey.metaLeft ||
-                    event.logicalKey == LogicalKeyboardKey.metaRight)) {
-              _openLauncher();
-              return KeyEventResult.handled;
-            }
-            return KeyEventResult.ignored;
-          },
           child: Scaffold(
             backgroundColor: Colors.transparent,
             body: LayoutBuilder(
@@ -2928,6 +2963,11 @@ class _DDesktopShellState extends State<DDesktopShell> with WindowListener {
               onResize:
                   (delta, fromLeft, fromTop) =>
                       _resizeWindow(window, delta, bounds, fromLeft, fromTop),
+              onResizeStart: () {
+                _focusWindow(window);
+                setState(() => _draggingWindowId = window.id);
+              },
+              onResizeEnd: () => setState(() => _draggingWindowId = null),
               onMinimize: () => _minimizeWindow(window),
               onMaximize: () => _toggleMaximize(window),
               onClose: () => unawaited(_requestCloseWindow(window)),
@@ -2975,6 +3015,8 @@ class _DDesktopShellState extends State<DDesktopShell> with WindowListener {
                   onResetWallpaper: _resetWallpaper,
                   shortcuts: _shortcutBindings(),
                   onShortcutChanged: _setShortcut,
+                  superKey: _superKey,
+                  onSuperKeyChanged: _setSuperKey,
                   identity: widget.storage.signedInIdentity,
                   profile: _profileSettings,
                   loadingProfile: _loadingProfile,
@@ -3560,6 +3602,8 @@ class _OSWindowFrame extends StatelessWidget {
     required this.onDragEnd,
     required this.onMove,
     required this.onResize,
+    required this.onResizeStart,
+    required this.onResizeEnd,
     required this.onMinimize,
     required this.onMaximize,
     required this.onClose,
@@ -3575,6 +3619,8 @@ class _OSWindowFrame extends StatelessWidget {
   final VoidCallback onDragEnd;
   final ValueChanged<Offset> onMove;
   final void Function(Offset delta, bool fromLeft, bool fromTop) onResize;
+  final VoidCallback onResizeStart;
+  final VoidCallback onResizeEnd;
   final VoidCallback onMinimize;
   final VoidCallback onMaximize;
   final VoidCallback onClose;
@@ -3582,202 +3628,174 @@ class _OSWindowFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    var resizing = false;
-    var resizeFromLeft = false;
-    var resizeFromTop = false;
-    return LayoutBuilder(
-      builder:
-          (context, constraints) => GestureDetector(
-            onTap: onFocus,
-            onPanStart:
-                compact
-                    ? null
-                    : (details) {
-                      final position = details.localPosition;
-                      final fromLeft = position.dx <= 28;
-                      final fromRight =
-                          position.dx >= constraints.maxWidth - 28;
-                      final fromTop = position.dy <= 28;
-                      final fromBottom =
-                          position.dy >= constraints.maxHeight - 28;
-                      resizing =
-                          (fromLeft || fromRight) && (fromTop || fromBottom);
-                      if (resizing) {
-                        resizeFromLeft = fromLeft;
-                        resizeFromTop = fromTop;
-                        onFocus();
-                      }
-                    },
-            onPanUpdate:
-                compact
-                    ? null
-                    : (details) {
-                      if (resizing) {
-                        onResize(details.delta, resizeFromLeft, resizeFromTop);
-                      }
-                    },
-            child: Material(
-              color: palette.surface,
-              elevation: compact ? 0 : 20,
-              shadowColor: const Color(0xFF17252E).withValues(alpha: .22),
-              borderRadius: BorderRadius.circular(compact ? 0 : 17),
-              clipBehavior: Clip.antiAlias,
-              child: Stack(
-                fit: StackFit.expand,
+    return GestureDetector(
+      onTap: onFocus,
+      child: Material(
+        color: palette.surface,
+        elevation: compact ? 0 : 20,
+        shadowColor: const Color(0xFF17252E).withValues(alpha: .22),
+        borderRadius: BorderRadius.circular(compact ? 0 : 17),
+        clipBehavior: Clip.antiAlias,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: compact ? 0 : .64),
+                ),
+                borderRadius: BorderRadius.circular(compact ? 0 : 17),
+              ),
+              child: Column(
                 children: [
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                        color: Colors.white.withValues(
-                          alpha: compact ? 0 : .64,
-                        ),
-                      ),
-                      borderRadius: BorderRadius.circular(compact ? 0 : 17),
-                    ),
-                    child: Column(
+                  SizedBox(
+                    height: compact ? 54 : 48,
+                    child: Row(
                       children: [
-                        SizedBox(
-                          height: compact ? 54 : 48,
-                          child: Row(
-                            children: [
-                              if (compact)
-                                _WindowControl(
-                                  icon: Icons.arrow_back_rounded,
-                                  palette: palette,
-                                  onTap: onClose,
-                                )
-                              else
-                                const SizedBox(width: 14),
-                              Expanded(
-                                child: MouseRegion(
-                                  cursor:
-                                      compact
-                                          ? SystemMouseCursors.basic
-                                          : SystemMouseCursors.move,
-                                  child: GestureDetector(
-                                    behavior: HitTestBehavior.opaque,
-                                    onPanStart:
-                                        compact
-                                            ? null
-                                            : (_) {
-                                              onFocus();
-                                              onDragStart();
-                                            },
-                                    onPanUpdate:
-                                        compact
-                                            ? null
-                                            : (details) =>
-                                                onMove(details.delta),
-                                    onPanEnd:
-                                        compact ? null : (_) => onDragEnd(),
-                                    onPanCancel: compact ? null : onDragEnd,
-                                    onDoubleTap: compact ? null : onMaximize,
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Icon(
-                                          window.icon,
-                                          color: palette.accent,
-                                          size: compact ? 18 : 16,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Flexible(
-                                          child: Text(
-                                            window.title,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: palette.ink,
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w600,
-                                              letterSpacing: -.15,
-                                            ),
-                                          ),
-                                        ),
-                                        if (window.app == _ShellApp.editor &&
-                                            window.dirty)
-                                          Padding(
-                                            padding: const EdgeInsets.only(
-                                              left: 6,
-                                            ),
-                                            child: Icon(
-                                              Icons.circle,
-                                              size: 6,
-                                              color: palette.accent,
-                                            ),
-                                          ),
-                                      ],
+                        if (compact)
+                          _WindowControl(
+                            icon: Icons.arrow_back_rounded,
+                            palette: palette,
+                            onTap: onClose,
+                          )
+                        else
+                          const SizedBox(width: 14),
+                        Expanded(
+                          child: MouseRegion(
+                            cursor:
+                                compact
+                                    ? SystemMouseCursors.basic
+                                    : SystemMouseCursors.move,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onPanStart:
+                                  compact
+                                      ? null
+                                      : (_) {
+                                        onFocus();
+                                        onDragStart();
+                                      },
+                              onPanUpdate:
+                                  compact
+                                      ? null
+                                      : (details) => onMove(details.delta),
+                              onPanEnd: compact ? null : (_) => onDragEnd(),
+                              onPanCancel: compact ? null : onDragEnd,
+                              onDoubleTap: compact ? null : onMaximize,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    window.icon,
+                                    color: palette.accent,
+                                    size: compact ? 18 : 16,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      window.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: palette.ink,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        letterSpacing: -.15,
+                                      ),
                                     ),
                                   ),
-                                ),
+                                  if (window.app == _ShellApp.editor &&
+                                      window.dirty)
+                                    Padding(
+                                      padding: const EdgeInsets.only(left: 6),
+                                      child: Icon(
+                                        Icons.circle,
+                                        size: 6,
+                                        color: palette.accent,
+                                      ),
+                                    ),
+                                ],
                               ),
-                              if (compact)
-                                const SizedBox(width: 44)
-                              else ...[
-                                _WindowControl(
-                                  icon: Icons.remove_rounded,
-                                  palette: palette,
-                                  onTap: onMinimize,
-                                  small: true,
-                                ),
-                                _WindowControl(
-                                  icon:
-                                      window.maximized
-                                          ? Icons.filter_none_rounded
-                                          : Icons.crop_square_rounded,
-                                  palette: palette,
-                                  onTap: onMaximize,
-                                  small: true,
-                                ),
-                                _WindowControl(
-                                  icon: Icons.close_rounded,
-                                  palette: palette,
-                                  onTap: onClose,
-                                  color: const Color(0xFFE7786D),
-                                  small: true,
-                                ),
-                                const SizedBox(width: 32),
-                              ],
-                            ],
+                            ),
                           ),
                         ),
-                        Divider(height: 1, color: palette.line),
-                        Expanded(child: child),
+                        if (compact)
+                          const SizedBox(width: 44)
+                        else ...[
+                          _WindowControl(
+                            icon: Icons.remove_rounded,
+                            palette: palette,
+                            onTap: onMinimize,
+                            small: true,
+                          ),
+                          _WindowControl(
+                            icon:
+                                window.maximized
+                                    ? Icons.filter_none_rounded
+                                    : Icons.crop_square_rounded,
+                            palette: palette,
+                            onTap: onMaximize,
+                            small: true,
+                          ),
+                          _WindowControl(
+                            icon: Icons.close_rounded,
+                            palette: palette,
+                            onTap: onClose,
+                            color: const Color(0xFFE7786D),
+                            small: true,
+                          ),
+                          const SizedBox(width: 32),
+                        ],
                       ],
                     ),
                   ),
-                  if (!compact) ...[
-                    _resizeHandle(
-                      key: const ValueKey('resize-top-left'),
-                      left: true,
-                      top: true,
-                      cursor: SystemMouseCursors.resizeUpLeft,
-                    ),
-                    _resizeHandle(
-                      key: const ValueKey('resize-top-right'),
-                      left: false,
-                      top: true,
-                      cursor: SystemMouseCursors.resizeUpRight,
-                    ),
-                    _resizeHandle(
-                      key: const ValueKey('resize-bottom-left'),
-                      left: true,
-                      top: false,
-                      cursor: SystemMouseCursors.resizeDownLeft,
-                    ),
-                    _resizeHandle(
-                      key: const ValueKey('resize-bottom-right'),
-                      left: false,
-                      top: false,
-                      cursor: SystemMouseCursors.resizeDownRight,
-                      icon: Icons.drag_handle_rounded,
-                    ),
-                  ],
+                  Divider(height: 1, color: palette.line),
+                  Expanded(child: child),
                 ],
               ),
             ),
-          ),
+            if (!compact) ...[
+              _resizeHandle(
+                key: const ValueKey('resize-top-left'),
+                left: true,
+                top: true,
+                cursor: SystemMouseCursors.resizeUpLeft,
+                onResize: onResize,
+                onResizeStart: onResizeStart,
+                onResizeEnd: onResizeEnd,
+              ),
+              _resizeHandle(
+                key: const ValueKey('resize-top-right'),
+                left: false,
+                top: true,
+                cursor: SystemMouseCursors.resizeUpRight,
+                onResize: onResize,
+                onResizeStart: onResizeStart,
+                onResizeEnd: onResizeEnd,
+              ),
+              _resizeHandle(
+                key: const ValueKey('resize-bottom-left'),
+                left: true,
+                top: false,
+                cursor: SystemMouseCursors.resizeDownLeft,
+                onResize: onResize,
+                onResizeStart: onResizeStart,
+                onResizeEnd: onResizeEnd,
+              ),
+              _resizeHandle(
+                key: const ValueKey('resize-bottom-right'),
+                left: false,
+                top: false,
+                cursor: SystemMouseCursors.resizeDownRight,
+                icon: Icons.drag_handle_rounded,
+                onResize: onResize,
+                onResizeStart: onResizeStart,
+                onResizeEnd: onResizeEnd,
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
@@ -3786,6 +3804,9 @@ class _OSWindowFrame extends StatelessWidget {
     required bool left,
     required bool top,
     required MouseCursor cursor,
+    required void Function(Offset delta, bool fromLeft, bool fromTop) onResize,
+    required VoidCallback onResizeStart,
+    required VoidCallback onResizeEnd,
     IconData? icon,
   }) => Positioned(
     key: key,
@@ -3795,18 +3816,24 @@ class _OSWindowFrame extends StatelessWidget {
     bottom: top ? null : 0,
     child: MouseRegion(
       cursor: cursor,
-      hitTestBehavior: HitTestBehavior.opaque,
-      child: SizedBox(
-        width: 28,
-        height: 28,
-        child:
-            icon == null
-                ? null
-                : Icon(
-                  icon,
-                  size: 13,
-                  color: palette.muted.withValues(alpha: .8),
-                ),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onPanStart: (_) => onResizeStart(),
+        onPanUpdate: (details) => onResize(details.delta, left, top),
+        onPanEnd: (_) => onResizeEnd(),
+        onPanCancel: onResizeEnd,
+        child: SizedBox(
+          width: 28,
+          height: 28,
+          child:
+              icon == null
+                  ? null
+                  : Icon(
+                    icon,
+                    size: 13,
+                    color: palette.muted.withValues(alpha: .8),
+                  ),
+        ),
       ),
     ),
   );
@@ -3839,19 +3866,36 @@ class _WindowControl extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
       child: SizedBox(
-        width: small ? 36 : 42,
-        height: small ? 36 : 44,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: color ?? (small ? Colors.transparent : palette.accentSoft),
-            borderRadius: BorderRadius.circular(small ? 9 : 20),
-          ),
-          child: Icon(
-            icon,
-            size: 18,
-            color: color == null ? palette.ink : Colors.white,
-          ),
-        ),
+        width: small ? 28 : 42,
+        height: small ? 32 : 44,
+        child:
+            small
+                ? Center(
+                  child: Container(
+                    width: 13,
+                    height: 13,
+                    decoration: BoxDecoration(
+                      color:
+                          color ??
+                          (icon == Icons.remove_rounded
+                              ? const Color(0xFFF4BF4F)
+                              : const Color(0xFF61C554)),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      icon,
+                      size: 8,
+                      color: Colors.white.withValues(alpha: .9),
+                    ),
+                  ),
+                )
+                : DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: palette.accentSoft,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Icon(icon, size: 18, color: palette.ink),
+                ),
       ),
     ),
   );
@@ -4357,6 +4401,8 @@ class _SettingsPane extends StatelessWidget {
     required this.onResetWallpaper,
     required this.shortcuts,
     required this.onShortcutChanged,
+    required this.superKey,
+    required this.onSuperKeyChanged,
     required this.identity,
     required this.profile,
     required this.loadingProfile,
@@ -4382,6 +4428,8 @@ class _SettingsPane extends StatelessWidget {
   final Map<_ShortcutAction, String> shortcuts;
   final Future<bool> Function(_ShortcutAction action, String binding)
   onShortcutChanged;
+  final String superKey;
+  final Future<void> Function(String key) onSuperKeyChanged;
   final Map<String, dynamic> identity;
   final Map<String, dynamic> profile;
   final bool loadingProfile;
@@ -4551,6 +4599,8 @@ class _SettingsPane extends StatelessWidget {
                         palette: palette,
                         shortcuts: shortcuts,
                         onShortcutChanged: onShortcutChanged,
+                        superKey: superKey,
+                        onSuperKeyChanged: onSuperKeyChanged,
                       )
                       : _AboutSettings(palette: palette),
             ),
@@ -4809,18 +4859,24 @@ class _KeyboardSettings extends StatelessWidget {
     required this.palette,
     required this.shortcuts,
     required this.onShortcutChanged,
+    required this.superKey,
+    required this.onSuperKeyChanged,
   });
 
   final DPalette palette;
   final Map<_ShortcutAction, String> shortcuts;
   final Future<bool> Function(_ShortcutAction action, String binding)
   onShortcutChanged;
+  final String superKey;
+  final Future<void> Function(String key) onSuperKeyChanged;
 
   @override
   Widget build(BuildContext context) => _KeyboardSettingsContent(
     palette: palette,
     shortcuts: shortcuts,
     onShortcutChanged: onShortcutChanged,
+    superKey: superKey,
+    onSuperKeyChanged: onSuperKeyChanged,
   );
 }
 
@@ -4829,12 +4885,16 @@ class _KeyboardSettingsContent extends StatefulWidget {
     required this.palette,
     required this.shortcuts,
     required this.onShortcutChanged,
+    required this.superKey,
+    required this.onSuperKeyChanged,
   });
 
   final DPalette palette;
   final Map<_ShortcutAction, String> shortcuts;
   final Future<bool> Function(_ShortcutAction action, String binding)
   onShortcutChanged;
+  final String superKey;
+  final Future<void> Function(String key) onSuperKeyChanged;
 
   @override
   State<_KeyboardSettingsContent> createState() =>
@@ -4852,6 +4912,7 @@ class _KeyboardSettingsContentState extends State<_KeyboardSettingsContent> {
             action: action,
             value: widget.shortcuts[action]!,
             defaultValue: _defaultShortcutBindings[action]!,
+            superKey: widget.superKey,
           ),
     );
     if (binding != null) {
@@ -4912,6 +4973,44 @@ class _KeyboardSettingsContentState extends State<_KeyboardSettingsContent> {
                 ),
               ),
               const SizedBox(height: 14),
+              if (_category == 'Rendszer')
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Material(
+                    color: palette.background,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(13, 11, 10, 11),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Super módosító',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                SizedBox(height: 3),
+                                Text(
+                                  'A kiválasztott billentyű lesz a Super minden parancsban.',
+                                  style: TextStyle(fontSize: 9),
+                                ),
+                              ],
+                            ),
+                          ),
+                          _SuperModifierCapture(
+                            value: widget.superKey,
+                            onChanged: widget.onSuperKeyChanged,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               for (final action in actions)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
@@ -4972,16 +5071,102 @@ class _KeyboardSettingsContentState extends State<_KeyboardSettingsContent> {
   }
 }
 
+class _SuperModifierCapture extends StatefulWidget {
+  const _SuperModifierCapture({required this.value, required this.onChanged});
+
+  final String value;
+  final Future<void> Function(String key) onChanged;
+
+  @override
+  State<_SuperModifierCapture> createState() => _SuperModifierCaptureState();
+}
+
+class _SuperModifierCaptureState extends State<_SuperModifierCapture> {
+  final _focusNode = FocusNode();
+  bool _capturing = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult _capture(KeyEvent event) {
+    if (!_capturing || event is! KeyDownEvent) return KeyEventResult.ignored;
+    final modifier = switch (event.logicalKey) {
+      LogicalKeyboardKey.metaLeft || LogicalKeyboardKey.metaRight => 'meta',
+      LogicalKeyboardKey.controlLeft ||
+      LogicalKeyboardKey.controlRight => 'ctrl',
+      LogicalKeyboardKey.altLeft || LogicalKeyboardKey.altRight => 'alt',
+      LogicalKeyboardKey.shiftLeft || LogicalKeyboardKey.shiftRight => 'shift',
+      _ => null,
+    };
+    if (modifier == null) {
+      setState(() {
+        _error = 'Csak módosítóbillentyű választható.';
+        _capturing = false;
+      });
+      return KeyEventResult.handled;
+    }
+    setState(() {
+      _capturing = false;
+      _error = null;
+    });
+    unawaited(widget.onChanged(modifier));
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    focusNode: _focusNode,
+    onKeyEvent: (_, event) => _capture(event),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        OutlinedButton.icon(
+          key: const ValueKey('super-modifier'),
+          onPressed: () {
+            setState(() {
+              _capturing = true;
+              _error = null;
+            });
+            _focusNode.requestFocus();
+          },
+          icon: Icon(_capturing ? Icons.keyboard_alt_outlined : Icons.edit),
+          label: Text(
+            _capturing ? 'Nyomj gombot…' : _superModifierNames[widget.value]!,
+          ),
+        ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              _error!,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
+                fontSize: 10,
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
 class _ShortcutBindingDialog extends StatefulWidget {
   const _ShortcutBindingDialog({
     required this.action,
     required this.value,
     required this.defaultValue,
+    required this.superKey,
   });
 
   final _ShortcutAction action;
   final String value;
   final String defaultValue;
+  final String superKey;
 
   @override
   State<_ShortcutBindingDialog> createState() => _ShortcutBindingDialogState();
@@ -5009,26 +5194,20 @@ class _ShortcutBindingDialogState extends State<_ShortcutBindingDialog> {
 
   KeyEventResult _captureKey(KeyEvent event) {
     if (!_capturing || event is! KeyDownEvent) return KeyEventResult.ignored;
-    if (event.logicalKey == LogicalKeyboardKey.metaLeft ||
-        event.logicalKey == LogicalKeyboardKey.metaRight) {
-      setState(() {
-        _captured = 'super';
-        _manual.text = 'Super';
-        _error = null;
-        _capturing = false;
-      });
-      return KeyEventResult.handled;
-    }
     final key =
         _shortcutKeys.entries
             .where((entry) => entry.value.keyId == event.logicalKey.keyId)
             .firstOrNull;
     if (key == null) return KeyEventResult.handled;
     final modifiers = <String>[
-      if (HardwareKeyboard.instance.isMetaPressed) 'meta',
-      if (HardwareKeyboard.instance.isControlPressed) 'ctrl',
-      if (HardwareKeyboard.instance.isAltPressed) 'alt',
-      if (HardwareKeyboard.instance.isShiftPressed) 'shift',
+      if (HardwareKeyboard.instance.isMetaPressed)
+        widget.superKey == 'meta' ? 'super' : 'meta',
+      if (HardwareKeyboard.instance.isControlPressed)
+        widget.superKey == 'ctrl' ? 'super' : 'ctrl',
+      if (HardwareKeyboard.instance.isAltPressed)
+        widget.superKey == 'alt' ? 'super' : 'alt',
+      if (HardwareKeyboard.instance.isShiftPressed)
+        widget.superKey == 'shift' ? 'super' : 'shift',
     ];
     if (modifiers.isEmpty) {
       setState(() {
@@ -5119,53 +5298,11 @@ class _ShortcutBindingDialogState extends State<_ShortcutBindingDialog> {
   );
 }
 
-class _QuickTodoDialog extends StatefulWidget {
-  const _QuickTodoDialog();
-
-  @override
-  State<_QuickTodoDialog> createState() => _QuickTodoDialogState();
-}
-
-class _QuickTodoDialogState extends State<_QuickTodoDialog> {
-  final _title = TextEditingController();
-
-  @override
-  void dispose() {
-    _title.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    if (_title.text.trim().isEmpty) return;
-    Navigator.pop(context, _title.text.trim());
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Gyors feladat'),
-    content: SizedBox(
-      width: 360,
-      child: TextField(
-        controller: _title,
-        autofocus: true,
-        onSubmitted: (_) => _submit(),
-        decoration: const InputDecoration(hintText: 'Mit kell elintézni?'),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Mégse'),
-      ),
-      FilledButton(onPressed: _submit, child: const Text('Hozzáadás')),
-    ],
-  );
-}
-
 String _formatShortcut(String binding) => binding
     .split('+')
     .map((part) {
-      if (part == 'meta' || part == 'super') return 'Super';
+      if (part == 'super') return 'Super';
+      if (part == 'meta') return 'Meta';
       if (part == 'ctrl') return 'Ctrl';
       if (part == 'alt') return 'Alt';
       if (part == 'shift') return 'Shift';
@@ -5196,10 +5333,6 @@ String? _parseShortcutText(String input) {
           .map((part) => part.trim().toLowerCase())
           .where((part) => part.isNotEmpty)
           .toList();
-  if (parts.length == 1 &&
-      const {'super', 'win', 'windows', 'meta'}.contains(parts.single)) {
-    return 'super';
-  }
   if (parts.length < 2) return null;
   final keyName = switch (parts.last) {
     'super' || 'win' || 'windows' || 'meta' => 'meta',
@@ -5228,7 +5361,8 @@ String? _parseShortcutText(String input) {
   final modifiers = <String>[];
   for (final raw in parts.take(parts.length - 1)) {
     final modifier = switch (raw) {
-      'super' || 'win' || 'windows' || 'meta' => 'meta',
+      'super' => 'super',
+      'win' || 'windows' || 'meta' => 'meta',
       'ctrl' || 'control' => 'ctrl',
       'alt' || 'option' => 'alt',
       'shift' => 'shift',
@@ -5238,7 +5372,7 @@ String? _parseShortcutText(String input) {
     modifiers.add(modifier);
   }
   if (modifiers.isEmpty || !_shortcutKeys.containsKey(keyName)) return null;
-  const order = ['meta', 'ctrl', 'alt', 'shift'];
+  const order = ['super', 'meta', 'ctrl', 'alt', 'shift'];
   modifiers.sort((a, b) => order.indexOf(a).compareTo(order.indexOf(b)));
   return [...modifiers, keyName].join('+');
 }
@@ -6580,7 +6714,7 @@ class _DWorkspaceState extends State<DWorkspace> {
                         onChanged: (value) => setState(() => _query = value),
                         style: TextStyle(color: palette.ink, fontSize: 12),
                         decoration: InputDecoration(
-                          hintText: 'Keresés a .txt fájlok között',
+                          hintText: 'Keresés a szövegfájlok között',
                           hintStyle: TextStyle(
                             color: palette.muted,
                             fontSize: 11,
@@ -6648,7 +6782,7 @@ class _DWorkspaceState extends State<DWorkspace> {
                         (context, index) => _FileRow(
                           file: files[index],
                           palette: palette,
-                          onTap: () => _openFile(files[index]),
+                          onOpen: () => _openFile(files[index]),
                         ),
                   ),
                 ),
@@ -7046,45 +7180,66 @@ class _FileRow extends StatelessWidget {
   const _FileRow({
     required this.file,
     required this.palette,
-    required this.onTap,
+    required this.onOpen,
   });
 
   final WorkspaceFile file;
   final DPalette palette;
-  final VoidCallback onTap;
+  final VoidCallback onOpen;
+
+  Future<void> _showContextMenu(
+    BuildContext context,
+    Offset globalPosition,
+  ) async {
+    final selected = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        globalPosition.dx,
+        globalPosition.dy,
+        globalPosition.dx,
+        globalPosition.dy,
+      ),
+      items: const [
+        PopupMenuItem(
+          value: 'open',
+          child: Text('Megnyitás szövegszerkesztővel'),
+        ),
+      ],
+    );
+    if (selected == 'open') onOpen();
+  }
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.transparent,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 14),
-        child: Row(
-          children: [
-            Icon(Icons.description_outlined, color: palette.accent, size: 18),
-            const SizedBox(width: 13),
-            Expanded(
-              child: Text(
-                file.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: palette.ink,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                ),
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onSecondaryTapUp:
+        (details) => _showContextMenu(context, details.globalPosition),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 14),
+      child: Row(
+        children: [
+          Icon(Icons.description_outlined, color: palette.accent, size: 18),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Text(
+              file.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: palette.ink,
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
               ),
             ),
-            const SizedBox(width: 12),
-            Text(
-              _formatDate(file.modified),
-              style: TextStyle(color: palette.muted, fontSize: 10),
-            ),
-            const SizedBox(width: 6),
-            Icon(Icons.chevron_right_rounded, color: palette.muted, size: 17),
-          ],
-        ),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            _formatDate(file.modified),
+            style: TextStyle(color: palette.muted, fontSize: 10),
+          ),
+          const SizedBox(width: 6),
+          Icon(Icons.chevron_right_rounded, color: palette.muted, size: 17),
+        ],
       ),
     ),
   );

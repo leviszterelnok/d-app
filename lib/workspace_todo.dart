@@ -9,6 +9,7 @@ class WorkspaceTodo {
     this.category = '',
     this.priority = TodoPriority.normal,
     this.dueAt,
+    this.reminderOffsetsMinutes = const [60, 5],
     this.reminderAt,
     this.completedAt,
   });
@@ -20,6 +21,7 @@ class WorkspaceTodo {
   final TodoPriority priority;
   final DateTime createdAt;
   final DateTime? dueAt;
+  final List<int> reminderOffsetsMinutes;
   final DateTime? reminderAt;
   final DateTime? completedAt;
 
@@ -32,6 +34,7 @@ class WorkspaceTodo {
     TodoPriority? priority,
     DateTime? dueAt,
     bool clearDueAt = false,
+    List<int>? reminderOffsetsMinutes,
     DateTime? reminderAt,
     bool clearReminderAt = false,
     DateTime? completedAt,
@@ -44,6 +47,8 @@ class WorkspaceTodo {
     priority: priority ?? this.priority,
     createdAt: createdAt,
     dueAt: clearDueAt ? null : dueAt ?? this.dueAt,
+    reminderOffsetsMinutes:
+        reminderOffsetsMinutes ?? this.reminderOffsetsMinutes,
     reminderAt: clearReminderAt ? null : reminderAt ?? this.reminderAt,
     completedAt: clearCompletedAt ? null : completedAt ?? this.completedAt,
   );
@@ -56,6 +61,7 @@ class WorkspaceTodo {
     'priority': priority.name,
     'createdAt': createdAt.toIso8601String(),
     if (dueAt != null) 'dueAt': dueAt!.toIso8601String(),
+    'reminderOffsetsMinutes': reminderOffsetsMinutes,
     if (reminderAt != null) 'reminderAt': reminderAt!.toIso8601String(),
     if (completedAt != null) 'completedAt': completedAt!.toIso8601String(),
   };
@@ -82,6 +88,13 @@ class WorkspaceTodo {
       priority: priority ?? TodoPriority.normal,
       createdAt: createdAt,
       dueAt: DateTime.tryParse(value['dueAt'] as String? ?? ''),
+      reminderOffsetsMinutes:
+          (value['reminderOffsetsMinutes'] as List?)
+              ?.whereType<num>()
+              .map((minutes) => minutes.toInt())
+              .where((minutes) => minutes > 0)
+              .toList() ??
+          const [60, 5],
       reminderAt: DateTime.tryParse(value['reminderAt'] as String? ?? ''),
       completedAt: DateTime.tryParse(value['completedAt'] as String? ?? ''),
     );

@@ -47,7 +47,79 @@ class WorkspaceFile {
   final String mimeType;
 
   bool get isFolder => mimeType == 'application/vnd.google-apps.folder';
-  bool get isText => name.toLowerCase().endsWith('.txt');
+  bool get isText {
+    if (isFolder) return false;
+    final normalizedMimeType = mimeType.toLowerCase();
+    final extension = name.split('.').last.toLowerCase();
+    if (extension == 'svg' || normalizedMimeType == 'image/svg+xml') {
+      return true;
+    }
+    if (_binaryMimePrefixes.any(normalizedMimeType.startsWith) ||
+        _binaryMimeTypes.contains(normalizedMimeType) ||
+        _binaryExtensions.contains(extension)) {
+      return false;
+    }
+    return true;
+  }
+
+  static const _binaryMimePrefixes = ['image/', 'audio/', 'video/', 'font/'];
+
+  static const _binaryMimeTypes = {
+    'application/pdf',
+    'application/zip',
+    'application/x-7z-compressed',
+    'application/x-bzip',
+    'application/x-bzip2',
+    'application/x-executable',
+    'application/x-gzip',
+    'application/x-msdownload',
+    'application/x-rar-compressed',
+    'application/x-sharedlib',
+    'application/x-tar',
+    'application/x-xz',
+    'application/vnd.ms-excel',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  };
+
+  static const _binaryExtensions = {
+    '7z',
+    'a',
+    'apk',
+    'avi',
+    'bin',
+    'bmp',
+    'class',
+    'dll',
+    'dmg',
+    'doc',
+    'docx',
+    'exe',
+    'gif',
+    'gz',
+    'ico',
+    'jar',
+    'jpeg',
+    'jpg',
+    'mp3',
+    'mp4',
+    'o',
+    'otf',
+    'pdf',
+    'png',
+    'so',
+    'svgz',
+    'tar',
+    'tif',
+    'tiff',
+    'wasm',
+    'webp',
+    'woff',
+    'woff2',
+    'xls',
+    'xlsx',
+    'zip',
+  };
 }
 
 class WorkspaceStorageException implements Exception {
@@ -57,6 +129,52 @@ class WorkspaceStorageException implements Exception {
 
   @override
   String toString() => message;
+}
+
+class WorkspaceBinaryFileException extends WorkspaceStorageException {
+  const WorkspaceBinaryFileException()
+    : super('A fájl bináris, ezért nem nyitható meg szövegként.');
+}
+
+String _decodeTextBytes(List<int> bytes) {
+  if (bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) {
+    return _decodeUtf16(bytes.skip(2).toList(), littleEndian: true);
+  }
+  if (bytes.length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF) {
+    return _decodeUtf16(bytes.skip(2).toList(), littleEndian: false);
+  }
+  final zeroBytes = bytes.where((byte) => byte == 0).length;
+  if (zeroBytes > bytes.length ~/ 4) {
+    final evenZeroes =
+        [
+          for (var index = 0; index < bytes.length; index += 2)
+            if (bytes[index] == 0) 1,
+        ].length;
+    final oddZeroes =
+        [
+          for (var index = 1; index < bytes.length; index += 2)
+            if (bytes[index] == 0) 1,
+        ].length;
+    return _decodeUtf16(bytes, littleEndian: oddZeroes >= evenZeroes);
+  }
+  try {
+    return utf8.decode(bytes);
+  } on FormatException {
+    return latin1.decode(bytes);
+  }
+}
+
+String _decodeUtf16(List<int> bytes, {required bool littleEndian}) {
+  if (bytes.length.isOdd) throw const WorkspaceBinaryFileException();
+  final units = <int>[];
+  for (var index = 0; index < bytes.length; index += 2) {
+    units.add(
+      littleEndian
+          ? bytes[index] | (bytes[index + 1] << 8)
+          : (bytes[index] << 8) | bytes[index + 1],
+    );
+  }
+  return String.fromCharCodes(units);
 }
 
 class WorkspaceStorage {
@@ -858,7 +976,23 @@ class WorkspaceStorage {
         const {'alt': 'media'},
       ),
     );
-    return utf8.decode(response.bodyBytes);
+    final bytes = response.bodyBytes;
+    try {
+      final content = _decodeTextBytes(bytes);
+      if (content.runes.any(
+        (rune) =>
+            rune < 0x20 &&
+            rune != 0x09 &&
+            rune != 0x0A &&
+            rune != 0x0C &&
+            rune != 0x0D,
+      )) {
+        throw const WorkspaceBinaryFileException();
+      }
+      return content;
+    } on FormatException {
+      throw const WorkspaceBinaryFileException();
+    }
   }
 
   Future<WorkspaceFile> saveTextFile(
@@ -960,6 +1094,7 @@ class WorkspaceStorage {
       ...bytes,
       ...utf8.encode('\r\n--$boundary--'),
     ];
+
     final response = await _request(
       'POST',
       Uri.https('www.googleapis.com', '/upload/drive/v3/files', {

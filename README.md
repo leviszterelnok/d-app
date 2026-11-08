@@ -128,37 +128,61 @@ ujjlenyomata kell.
 
 Mindhárom létrehozott kliensnél másold ki a **Client ID** értéket, amely
 általában `apps.googleusercontent.com` végű. Ezt használd, ne az API key
-értékét. A Linux Desktop kliens secretjét külön, kizárólag a helyi build
-rejtett bekérésekor add meg.
+értékét. Linuxon a Drive-bejelentkezéshez szükséges Desktop client secretet
+build/debug futtatásakor kötelező megadni a `--client-secret` argumentummal.
 
-### 5. Azonosítók megadása és build
+### 5. Build CLI és OAuth-azonosítók
 
-A build indításakor a `build.sh` rejtett bevitellel bekéri a Linux Desktop
-client secretet, így az nem kerül a parancselőzményekbe. Androidhoz a Web
-kliensazonosítót add meg a terminálban, majd futtasd a buildet:
+A `build.sh` alapértelmezésben Linux és Android release buildet készít, és
+nem indít alkalmazást. Minden buildhez kötelező megadni a Linux OAuth client
+secretet a `--client-secret` kapcsolóval; a kliensazonosítók nem kötelezők.
+Célplatform és buildmód külön is kiválasztható:
 
 ```sh
-export GOOGLE_ANDROID_SERVER_CLIENT_ID="IDE_JÖN_A_WEB_CLIENT_ID"
-./build.sh
+./build.sh --client-secret "IDE_JÖN_A_SECRET"
+./build.sh --target linux --mode release --client-secret "IDE_JÖN_A_SECRET"
+./build.sh android --debug --client-secret "IDE_JÖN_A_SECRET"
 ```
 
-Az Android buildhez az Android SDK 37-es platformja szükséges; a projekt
-Android Gradle Plugin 9.1.1-et és core library desugaringet használ az
-értesítések ütemezéséhez.
-
-Csak Android APK építéséhez nem kell Linux OAuth client secretet megadni:
+Az Android buildhez Android SDK 37-es platform kell. A script felismeri a
+`$HOME/Android/Sdk` SDK-t, a Fluttert és a Clangot; ha ezek nincsenek a
+`PATH`-ban, akkor is működnek a telepítés után. A Google OAuth-adatok nem
+szükségesek a fordításhoz; csak a Drive-ba való bejelentkezéshez kellenek. A
+kliensazonosítót buildkor opcióval vagy környezeti változóval adhatod meg:
 
 ```sh
+./build.sh android --android-client-id "IDE_JÖN_A_WEB_CLIENT_ID"
 export GOOGLE_ANDROID_SERVER_CLIENT_ID="IDE_JÖN_A_WEB_CLIENT_ID"
 ./build.sh android
 ```
 
-Ez a release APK-t ide készíti: `build/app/outputs/flutter-apk/app-release.apk`.
-Az emulátoros vagy csatlakoztatott eszközön futtatott debug buildhez:
+Linuxhoz a Desktop client ID-t a `--linux-client-id` kapcsolóval vagy a
+`GOOGLE_LINUX_DESKTOP_CLIENT_ID` változóban, a client secretet pedig csak a
+`GOOGLE_LINUX_DESKTOP_CLIENT_SECRET` környezeti változóban add meg. A secretre
+ne használj parancssori argumentumot, így nem kerülhet a shell
+parancselőzményébe:
 
 ```sh
-./debug.sh android IDE_JÖN_A_WEB_CLIENT_ID
+./build.sh linux --client-secret "IDE_JÖN_A_SECRET" \
+  --linux-client-id "IDE_JÖN_A_LINUX_CLIENT_ID"
 ```
+
+`--client-secret` hiányában a script hibaüzenettel leáll. A secret csak Linux
+buildnél kerül a Linux alkalmazásba; Android APK-ba nem kerül bele, akkor sem,
+ha Android buildhez is kötelező megadni.
+
+Ismételhető `--dart-define KEY=VALUE` opcióval további fordítási változókat
+adhatsz meg. A `--clean` törli a korábbi Flutter buildet, a `--no-pub-get`
+kihagyja a függőségek frissítését, a `--list-devices` pedig felsorolja az
+elérhető eszközöket. A teljes opciólista:
+
+```sh
+./build.sh --help
+./debug.sh --help
+```
+
+Az Android release APK helye `build/app/outputs/flutter-apk/app-release.apk`;
+a Linux bundle a `build/linux/x64/release/bundle/` könyvtárba kerül.
 
 A D Drive Access Linux kliensazonosítója már be van állítva az appban. A
 secretet a Google Cloud Console **Clients** oldalán a megfelelő Desktop
@@ -214,31 +238,41 @@ mappába, előfordulhat, hogy a Google nem ad hozzáférést a D appnak. Az app
 A Google által kért ellenőrzést és többfaktoros bejelentkezést nem lehet az
 appból kikapcsolni vagy megkerülni.
 
-## Fejlesztői futtatás
+## Debug build, futtatás és telepítés
 
-Az azonosítókat beállító terminálból:
-
-```sh
-./debug.sh linux
-```
-
-Android-eszközön vagy telepített emulátoron:
+A `debug.sh` alapból debug buildet készít, alkalmazás vagy emulátor indítása
+nélkül. Ehhez is kötelező a `--client-secret` argumentum:
 
 ```sh
-./debug.sh android IDE_JÖN_A_WEB_CLIENT_ID
+./debug.sh --client-secret "IDE_JÖN_A_SECRET"
+./debug.sh android --client-secret "IDE_JÖN_A_SECRET"
 ```
 
-Az Android server client ID argumentumként is megadható; ha elhagyod, a
-script futás közben bekéri. Linuxhoz továbbra is a
-`GOOGLE_LINUX_DESKTOP_CLIENT_SECRET` környezeti változót kéri.
+Ha interaktív Flutter debugot és hot reloadot szeretnél, használd a `--run`
+kapcsolót. Androidhoz előtte csatlakoztass és engedélyezz egy telefont, vagy
+indítsd el a telepített `d_app_api_36` emulátort. A kapcsolódó eszközök a
+`--list-devices` opcióval listázhatók; több eszköznél add meg a
+`--device DEVICE_ID` opciót:
 
-Ha nincs csatlakoztatott Android-eszköz, a script elindítja az első telepített
-Android emulátort. Ha emulátor sincs telepítve, automatikusan egy
-430×932-es, telefonméretű Linux-előnézet nyílik meg; ez a mobilos felület
-megjelenését mutatja demóadatokkal, Google Drive-belépés nélkül. Valódi Android
-futtatáshoz telepíts Android emulátort és hozz létre benne egy virtuális
-eszközt az Android Studio Device Managerével, vagy csatlakoztass USB-hibakeresésre
-beállított telefont.
+```sh
+./debug.sh linux --run --client-secret "IDE_JÖN_A_SECRET"
+$ANDROID_HOME/emulator/emulator -avd d_app_api_36
+./debug.sh android --run --device emulator-5554 \
+  --client-secret "IDE_JÖN_A_SECRET"
+```
+
+A `build.sh --run` ezzel szemben előbb elkészíti a kiválasztott módú buildet,
+majd Linuxon elindítja a bundle-t, Androidon telepíti az APK-t és elindítja
+az appot. Androidon egy csatlakoztatott eszköz esetén automatikusan azt
+használja, több eszköznél a `--device` kötelező:
+
+```sh
+./build.sh linux --run --client-secret "IDE_JÖN_A_SECRET"
+./build.sh android --run --device emulator-5554 \
+  --client-secret "IDE_JÖN_A_SECRET"
+```
+
+`--run` nélkül egyik script sem nyit meg alkalmazást és nem indít emulátort.
 
 Mindkét cél teljes képernyőt kér; Androidon a rendszer kezelősávjai
 ideiglenesen, képernyőszélről történő suhintással jeleníthetők meg.

@@ -1,5 +1,6 @@
 import 'package:d_app/main.dart';
 import 'package:d_app/workspace_storage.dart';
+import 'package:d_app/todo_workspace.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -389,13 +390,13 @@ void main() {
     await tester.tap(find.text('TODO').first);
     await tester.pumpAndSettle();
 
-    expect(find.text('Bejövő'), findsOneWidget);
+    expect(find.text('Összes'), findsWidgets);
     expect(find.text('Naptár'), findsOneWidget);
     await tester.tap(find.text('Új feladat'));
     await tester.pumpAndSettle();
     expect(find.text('Prioritás'), findsOneWidget);
     expect(find.text('Határidő'), findsOneWidget);
-    expect(find.text('Emlékeztető'), findsOneWidget);
+    expect(find.text('Értesítés'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -411,13 +412,31 @@ void main() {
     await tester.tap(find.text('Gyors feladat'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextField).last, 'Review release');
-    await tester.tap(find.text('Hozzáadás'));
+    expect(find.text('Prioritás'), findsOneWidget);
+    expect(find.text('Határidő'), findsOneWidget);
+    expect(find.text('Értesítés'), findsOneWidget);
+    final titleField =
+        find
+            .descendant(
+              of: find.byType(Dialog),
+              matching: find.byType(TextField),
+            )
+            .first;
+    await tester.enterText(titleField, 'Review release');
+    await tester.pump();
+    expect(
+      tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Mentés'))
+          .onPressed,
+      isNotNull,
+    );
+    await tester.tap(find.text('Mentés'));
     await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
 
     final todos = storage.savedAppData['todos'] as List<Object?>?;
     expect(todos, hasLength(1));
     expect((todos!.single as Map)['title'], 'Review release');
+    expect((todos.single as Map)['priority'], TodoPriority.normal.name);
     expect(tester.takeException(), isNull);
   });
 
@@ -500,6 +519,49 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('TODO creation defaults to all tasks and normal priority', (
+    tester,
+  ) async {
+    List<WorkspaceTodo> savedTasks = [];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TodoWorkspace(
+            tasks: const [],
+            onChanged: (tasks) => savedTasks = tasks,
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Összes'), findsWidgets);
+    expect(find.text('Ma'), findsNothing);
+    expect(find.text('Bejövő'), findsNothing);
+
+    await tester.tap(find.text('Új feladat'));
+    await tester.pumpAndSettle();
+    final titleField =
+        find
+            .descendant(
+              of: find.byType(Dialog),
+              matching: find.byType(TextField),
+            )
+            .first;
+    await tester.enterText(titleField, 'Új tesztfeladat');
+    await tester.pump();
+
+    expect(find.text('Normál'), findsOneWidget);
+    final saveButton = find.widgetWithText(FilledButton, 'Mentés');
+    expect(tester.widget<FilledButton>(saveButton).onPressed, isNotNull);
+    await tester.tap(saveButton);
+    await tester.pumpAndSettle();
+
+    expect(savedTasks, hasLength(1));
+    expect(savedTasks.single.title, 'Új tesztfeladat');
+    expect(savedTasks.single.priority, TodoPriority.normal);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('file manager exposes recent and favorites tabs', (tester) async {
     await tester.pumpWidget(_shell(_ConnectedWorkspaceStorage()));
     await tester.tap(find.text('Fájlok').first);
@@ -521,7 +583,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Szerkesztő').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Ctrl + S'));
+    await tester.tap(find.text('Super + S'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Billentyű rögzítése'));
     await tester.pump();
@@ -539,6 +601,49 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Super modifier can be remapped to Ctrl', (tester) async {
+    var locked = false;
+    await tester.pumpWidget(
+      _shell(_EmptyWorkspaceStorage(), onLock: () => locked = true),
+    );
+    await tester.tap(find.text('Beállítások').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Billentyűparancsok').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('super-modifier')));
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.byType(ListView).last, const Offset(0, -420));
+    await tester.pumpAndSettle();
+    final lockShortcut = find.text('Super + L');
+    expect(lockShortcut, findsOneWidget);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(locked, isTrue);
+
+    locked = false;
+    await tester.drag(find.byType(ListView).last, const Offset(0, 420));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('super-modifier')));
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).last, const Offset(0, -420));
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.pumpAndSettle();
+    expect(locked, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('settings search finds the keyboard shortcuts section', (
     tester,
   ) async {
@@ -553,7 +658,7 @@ void main() {
     expect(find.text('Billentyűparancsok'), findsWidgets);
     await tester.tap(find.text('Szerkesztő').first);
     await tester.pumpAndSettle();
-    expect(find.text('Ctrl + S'), findsOneWidget);
+    expect(find.text('Super + S'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -576,11 +681,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Billentyű rögzítése'));
     await tester.pump();
-    await tester.sendKeyEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Mentés'));
     await tester.pumpAndSettle();
-    expect(find.text('Super'), findsWidgets);
+    expect(find.text('Super + Space'), findsOneWidget);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
@@ -588,7 +695,9 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey(1)), findsNothing);
-    await tester.sendKeyEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
     await tester.pumpAndSettle();
     expect(find.text('Gyors feladat'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -604,22 +713,35 @@ void main() {
       priority: TodoPriority.urgent,
       createdAt: createdAt,
       dueAt: createdAt.add(const Duration(days: 1)),
+      reminderOffsetsMinutes: const [60, 5, 1440],
       reminderAt: createdAt.add(const Duration(hours: 2)),
     );
 
     expect(WorkspaceTodo.fromJson(task.toJson())?.toJson(), task.toJson());
+
+    final legacyTask = WorkspaceTodo.fromJson({
+      'id': 'legacy',
+      'title': 'Legacy task',
+      'createdAt': createdAt.toIso8601String(),
+    });
+    expect(legacyTask?.reminderOffsetsMinutes, [60, 5]);
   });
 
-  test('only .txt files are opened in the built-in editor', () {
-    WorkspaceFile file(String name) => WorkspaceFile(
+  test('text editor accepts non-binary files regardless of extension', () {
+    WorkspaceFile file(String name, String mimeType) => WorkspaceFile(
       id: name,
       name: name,
       modified: DateTime(2026),
-      mimeType: 'text/plain',
+      mimeType: mimeType,
     );
 
-    expect(file('notes.txt').isText, isTrue);
-    expect(file('notes.md').isText, isFalse);
-    expect(file('settings.json').isText, isFalse);
+    expect(file('notes.txt', 'text/plain').isText, isTrue);
+    expect(file('notes.md', 'text/markdown').isText, isTrue);
+    expect(file('settings.json', 'application/json').isText, isTrue);
+    expect(file('unknown', 'application/octet-stream').isText, isTrue);
+    expect(file('vector.svg', 'image/svg+xml').isText, isTrue);
+    expect(file('image.png', 'image/png').isText, isFalse);
+    expect(file('archive.zip', 'application/zip').isText, isFalse);
+    expect(file('document', 'application/pdf').isText, isFalse);
   });
 }

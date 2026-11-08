@@ -18,7 +18,7 @@ class TodoWorkspace extends StatefulWidget {
 
 class _TodoWorkspaceState extends State<TodoWorkspace> {
   final _search = TextEditingController();
-  String _view = 'today';
+  String _view = 'all';
   TodoPriority? _priorityFilter;
   DateTime _selectedDay = DateUtils.dateOnly(DateTime.now());
   DateTime _month = DateUtils.dateOnly(DateTime.now());
@@ -41,10 +41,6 @@ class _TodoWorkspaceState extends State<TodoWorkspace> {
         widget.tasks.where((task) {
           if (_view == 'completed' && !task.isComplete) return false;
           if (_view != 'completed' && task.isComplete) return false;
-          if (_view == 'inbox' && task.dueAt != null) return false;
-          if (_view == 'today' && !_isSameDay(task.dueAt, DateTime.now())) {
-            return false;
-          }
           if (_view == 'upcoming' &&
               (task.dueAt == null ||
                   task.dueAt!.isBefore(DateUtils.dateOnly(DateTime.now())))) {
@@ -117,19 +113,18 @@ class _TodoWorkspaceState extends State<TodoWorkspace> {
   void _setView(String view) => setState(() => _view = view);
 
   String get _viewTitle => switch (_view) {
-    'inbox' => 'Bejövő',
+    'all' => 'Összes',
     'upcoming' => 'Közelgő',
     'completed' => 'Kész',
     'calendar' => 'Naptár',
-    _ => 'Ma',
+    _ => 'Összes',
   };
 
   int _count(String view) =>
       widget.tasks.where((task) {
         if (view == 'completed') return task.isComplete;
         if (task.isComplete) return false;
-        if (view == 'inbox') return task.dueAt == null;
-        if (view == 'today') return _isSameDay(task.dueAt, DateTime.now());
+        if (view == 'all') return true;
         if (view == 'upcoming') {
           return task.dueAt != null &&
               !task.dueAt!.isBefore(DateUtils.dateOnly(DateTime.now()));
@@ -241,8 +236,7 @@ class _TodoWorkspaceState extends State<TodoWorkspace> {
   );
 
   static const _views = <(String, String, IconData)>[
-    ('today', 'Ma', Icons.today_outlined),
-    ('inbox', 'Bejövő', Icons.inbox_outlined),
+    ('all', 'Összes', Icons.list_alt_rounded),
     ('upcoming', 'Közelgő', Icons.upcoming_outlined),
     ('calendar', 'Naptár', Icons.calendar_month_outlined),
     ('completed', 'Kész', Icons.check_circle_outline_rounded),
@@ -911,6 +905,7 @@ class _TodoEditDialogState extends State<TodoEditDialog> {
   late final TextEditingController _category;
   late TodoPriority _priority;
   late DateTime? _dueAt;
+  late List<int> _reminderOffsetsMinutes;
   late DateTime? _reminderAt;
   bool _hasDueDate = false;
   bool _hasReminder = false;
@@ -924,6 +919,9 @@ class _TodoEditDialogState extends State<TodoEditDialog> {
     _category = TextEditingController(text: task?.category ?? '');
     _priority = task?.priority ?? TodoPriority.normal;
     _dueAt = task?.dueAt ?? widget.initialDueAt;
+    _reminderOffsetsMinutes = List.of(
+      task?.reminderOffsetsMinutes ?? const [60, 5],
+    );
     _reminderAt = task?.reminderAt;
     _hasDueDate = _dueAt != null;
     _hasReminder = _reminderAt != null;
@@ -946,13 +944,24 @@ class _TodoEditDialogState extends State<TodoEditDialog> {
       helpText: 'Határidő',
     );
     if (selected == null) return;
+    if (!mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(
+        _dueAt != null && (_dueAt!.hour != 0 || _dueAt!.minute != 0)
+            ? _dueAt!
+            : DateTime(selected.year, selected.month, selected.day, 17),
+      ),
+      helpText: 'Határidő időpontja',
+    );
+    if (time == null) return;
     setState(() {
       _dueAt = DateTime(
         selected.year,
         selected.month,
         selected.day,
-        _dueAt?.hour ?? 17,
-        _dueAt?.minute ?? 0,
+        time.hour,
+        time.minute,
       );
       _hasDueDate = true;
     });
@@ -964,7 +973,7 @@ class _TodoEditDialogState extends State<TodoEditDialog> {
       initialDate: _reminderAt ?? _dueAt ?? DateTime.now(),
       firstDate: DateTime(2000),
       lastDate: DateTime(2100),
-      helpText: 'Emlékeztető napja',
+      helpText: 'Értesítés napja',
     );
     if (date == null || !mounted) return;
     final time = await showTimePicker(
@@ -972,7 +981,7 @@ class _TodoEditDialogState extends State<TodoEditDialog> {
       initialTime: TimeOfDay.fromDateTime(
         _reminderAt ?? _dueAt ?? DateTime.now(),
       ),
-      helpText: 'Emlékeztető időpontja',
+      helpText: 'Értesítés időpontja',
     );
     if (time == null) return;
     setState(() {
@@ -1000,6 +1009,7 @@ class _TodoEditDialogState extends State<TodoEditDialog> {
         priority: _priority,
         createdAt: old?.createdAt ?? DateTime.now(),
         dueAt: _hasDueDate ? _dueAt : null,
+        reminderOffsetsMinutes: _reminderOffsetsMinutes,
         reminderAt: _hasReminder ? _reminderAt : null,
         completedAt: old?.completedAt,
       ),
@@ -1042,6 +1052,7 @@ class _TodoEditDialogState extends State<TodoEditDialog> {
                 autofocus: true,
                 maxLength: 140,
                 textInputAction: TextInputAction.next,
+                onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
                   labelText: 'Feladat',
                   hintText: 'Mi a következő lépés?',
@@ -1111,17 +1122,59 @@ class _TodoEditDialogState extends State<TodoEditDialog> {
                 onTap: _pickDueDate,
                 onClear:
                     _hasDueDate
-                        ? () => setState(() => _hasDueDate = false)
+                        ? () => setState(() {
+                          _hasDueDate = false;
+                          _dueAt = null;
+                        })
                         : null,
               ),
+              if (_hasDueDate) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Értesítések a határidő előtt',
+                  style: TextStyle(
+                    color: palette.onSurfaceVariant,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 0,
+                  children: [
+                    for (final option in const [
+                      (1440, '1 nap'),
+                      (60, '1 óra'),
+                      (30, '30 perc'),
+                      (15, '15 perc'),
+                      (5, '5 perc'),
+                    ])
+                      FilterChip(
+                        label: Text(option.$2),
+                        selected: _reminderOffsetsMinutes.contains(option.$1),
+                        onSelected: (selected) {
+                          setState(() {
+                            if (selected) {
+                              _reminderOffsetsMinutes.add(option.$1);
+                            } else {
+                              _reminderOffsetsMinutes.remove(option.$1);
+                            }
+                          });
+                        },
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
+                ),
+              ],
               const SizedBox(height: 6),
               _TodoDateSetting(
                 icon: Icons.notifications_active_outlined,
-                title: 'Emlékeztető',
+                title: 'Értesítés',
                 subtitle:
                     _hasReminder && _reminderAt != null
                         ? '${_formatDue(_reminderAt!)} · ${_formatTime(_reminderAt!)}'
-                        : 'Értesítést küld a megadott időben',
+                        : 'Értesítést küld a megadott időpontban',
                 selected: _hasReminder,
                 onTap: _pickReminder,
                 onClear:
