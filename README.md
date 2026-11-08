@@ -157,7 +157,7 @@ Ez a release APK-t ide készíti: `build/app/outputs/flutter-apk/app-release.apk
 Az emulátoros vagy csatlakoztatott eszközön futtatott debug buildhez:
 
 ```sh
-./debug.sh android
+./debug.sh android IDE_JÖN_A_WEB_CLIENT_ID
 ```
 
 A D Drive Access Linux kliensazonosítója már be van állítva az appban. A
@@ -225,8 +225,12 @@ Az azonosítókat beállító terminálból:
 Android-eszközön vagy telepített emulátoron:
 
 ```sh
-./debug.sh android
+./debug.sh android IDE_JÖN_A_WEB_CLIENT_ID
 ```
+
+Az Android server client ID argumentumként is megadható; ha elhagyod, a
+script futás közben bekéri. Linuxhoz továbbra is a
+`GOOGLE_LINUX_DESKTOP_CLIENT_SECRET` környezeti változót kéri.
 
 Ha nincs csatlakoztatott Android-eszköz, a script elindítja az első telepített
 Android emulátort. Ha emulátor sincs telepítve, automatikusan egy

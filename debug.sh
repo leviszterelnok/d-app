@@ -38,6 +38,23 @@ if [[ -n "${GOOGLE_LINUX_DESKTOP_CLIENT_ID:-}" ]]; then
 fi
 
 target="${1:-linux}"
+if [[ "$target" == "android" ]]; then
+  if [[ $# -ge 2 ]]; then
+    GOOGLE_ANDROID_SERVER_CLIENT_ID="$2"
+  elif [[ -z "${GOOGLE_ANDROID_SERVER_CLIENT_ID:-}" ]]; then
+    if [[ ! -t 0 ]]; then
+      echo "Usage: ./debug.sh android <GOOGLE_ANDROID_SERVER_CLIENT_ID>" >&2
+      exit 2
+    fi
+    read -rp "Google Android server client ID: " GOOGLE_ANDROID_SERVER_CLIENT_ID
+  fi
+  if [[ -z "${GOOGLE_ANDROID_SERVER_CLIENT_ID:-}" ]]; then
+    echo "Google Android server client ID is required." >&2
+    exit 2
+  fi
+  android_dart_defines=(--dart-define="GOOGLE_ANDROID_SERVER_CLIENT_ID=$GOOGLE_ANDROID_SERVER_CLIENT_ID")
+fi
+
 case "$target" in
   linux)
     if [[ -z "${GOOGLE_LINUX_DESKTOP_CLIENT_SECRET:-}" ]]; then
@@ -52,11 +69,18 @@ case "$target" in
     "$FLUTTER" run -d linux "${linux_dart_defines[@]}"
     ;;
   android)
-    if "$FLUTTER" devices --machine | grep -Eq '"targetPlatform": "android'; then
-      "$FLUTTER" run -d android --device-timeout=180 "${android_dart_defines[@]}"
-    else
-      android_sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
-      emulator="$android_sdk/emulator/emulator"
+      android_device="$("$FLUTTER" devices --machine | python3 -c '
+  import json, sys
+  devices = json.load(sys.stdin)
+  print(next((device["id"] for device in devices
+              if device.get("isSupported")
+              and device.get("targetPlatform", "").startswith("android")), ""))
+  ')"
+      if [[ -n "$android_device" ]]; then
+        "$FLUTTER" run -d "$android_device" --device-timeout=180 "${android_dart_defines[@]}"
+      else
+        android_sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
+        emulator="$android_sdk/emulator/emulator"
       adb="$android_sdk/platform-tools/adb"
       declare -a avds=()
       if [[ -x "$emulator" ]]; then
@@ -67,6 +91,7 @@ case "$target" in
         echo "Starting Android emulator: ${avds[0]}"
         "$emulator" -avd "${avds[0]}" >/dev/null 2>&1 &
         if [[ -x "$adb" ]]; then
+          booted=""
           for _ in {1..120}; do
             booted="$("$adb" -e shell getprop sys.boot_completed 2>/dev/null || true)"
             if [[ "$booted" == "1" ]]; then
@@ -74,8 +99,23 @@ case "$target" in
             fi
             sleep 2
           done
+          if [[ "$booted" != "1" ]]; then
+            echo "Android emulator did not finish booting. Check its window and try again." >&2
+            exit 1
+          fi
         fi
-        "$FLUTTER" run -d android --device-timeout=180 "${android_dart_defines[@]}"
+        android_device="$("$FLUTTER" devices --machine | python3 -c '
+import json, sys
+devices = json.load(sys.stdin)
+print(next((device["id"] for device in devices
+            if device.get("isSupported")
+            and device.get("targetPlatform", "").startswith("android")), ""))
+')"
+        if [[ -z "$android_device" ]]; then
+          echo "Android emulator booted, but Flutter did not detect it." >&2
+          exit 1
+        fi
+        "$FLUTTER" run -d "$android_device" --device-timeout=180 "${android_dart_defines[@]}"
       else
         echo "No Android emulator or device is available. Opening a phone-sized Linux preview instead."
         echo "This preview uses demo data and does not sign in to Google Drive."
@@ -87,7 +127,7 @@ case "$target" in
     "$FLUTTER" devices
     ;;
   *)
-    echo "Usage: ./debug.sh [linux|android|devices]" >&2
+    echo "Usage: ./debug.sh [linux|android [GOOGLE_ANDROID_SERVER_CLIENT_ID]|devices]" >&2
     exit 2
     ;;
 esac
