@@ -21,13 +21,25 @@ src/                      frontend (TypeScript)
   app/app.ts              shell: nézetváltó
   core/registry.ts        modul-regiszter (nézetek regisztrálnak magukat)
   modules/index.ts        az összes modul importja — új modul ide kerül
-  modules/editor/         szövegszerkesztő nézet (CodeMirror + vim)
+  core/api.ts             típusos wrapper a backend-parancsokra (ezen keresztül hívj mindent)
+  core/editor.ts          CodeMirror + vim szerkesztő-factory (olvasható/szerkeszthető váltás)
+  core/image.ts           profilkép: négyzetes kivágás, JPEG data URL
   core/themes.ts          témák (színek, font, élek) + CSS-változók alkalmazása, mentés
-  modules/settings/       Beállítások nézet: stílusválasztó
+  modules/auth/           mesterjelszó, bejelentkezés, PIN, hibaképernyő
+  modules/workspace/      Napló nézet: fájlfa, tabok, session-időbélyeg, scratchpad, Alt-billentyűk
+  modules/todo/           TODO (kategóriák) és QTASK (egy szavas, legfrissebb 10)
+  modules/settings/       Beállítások: stílus, profilkép, zárolás, kijelentkezés
   styles.css              váz-stílusok, a témák CSS-változóit használja
 src-tauri/                backend (Rust)
   src/lib.rs              Tauri builder, parancs-regisztráció
-  src/commands.rs         frontendnek hívható parancsok
+  src/api.rs              frontendnek hívható Tauri-parancsok (secrets/auth/pin/avatar/vault)
+  src/secrets.rs          helyi titkostár: AES-256-GCM, mesterjelszóból PBKDF2-vel
+  src/state.rs            AppState, munkamenet, próbálkozás-számláló (AttemptGuard)
+  src/auth.rs             Google OAuth (loopback + PKCE), token-frissítés
+  src/drive.rs            Drive v3 REST, útvonal-ellenőrzés, D-mappára korlátozott műveletek
+  src/pin.rs              PIN (PBKDF2, D_profile/pin.json)
+  src/profile.rs          profilkép (saját kép vagy Google-kép), D_profile/avatar.json
+  src/commands.rs         app_info parancs
   src/config.rs           fordítási idejű kulcsok (option_env!)
   tauri.conf.json         ablak, identifier, build beállítások
 deploy                    egységes CLI: kulcsok, setup, build, debug, dev, run, icons, clean (Node, függőség nélkül)
@@ -67,14 +79,18 @@ Egyszeri `-s`/`-k` kapcsolóval a mentett kulcs felülírható. A kulcsok fordí
 | Stack-választás | kész (Tauri 2 + TS) |
 | Deploy CLI (`./deploy`) | kulcstár, setup, build/debug/dev/run/icons/clean váz kész; **nincs még lefuttatva fordításra** |
 | Shell / nézetregiszter | váz kész |
-| Szerkesztő (CodeMirror + vim) | alap kész, vim-mód alapbeállítással |
+| Szerkesztő (CodeMirror + vim) | kész, vim-mód alapbeállítással; olvasható alapállapot, a fájl-tabokon szerkesztés-kapcsoló |
 | Stílusok / Beállítások | 6 téma (Alap világos/sötét, Grafit, Óceán, Pixel, Freetime), választás mentve. A Pixel fontjai még nincsenek becsatolva (fallback). |
 | Pixel-szerkesztő (atlas) | **nincs**, később tervezzük |
-| Google OAuth / bejelentkezés | kész (desktop: loopback + PKCE), a fiók a kulcstárban |
-| PIN | kész (PBKDF2, `D/D_profile/pin.json`), zárolás hibázás után. Profilkép **nincs** |
-| Drive vault (D-mappa olvasás/írás) | kész, csak a `D` mappán belül; szinkron és cache **nincs** |
-| Session-timestamp, fájlfa, scratchpad | **nincs** |
-| TODO / QTASK / csoportosítás (`dX` parancsok) | **nincs** |
+| Mesterjelszó / helyi titkostár | kész: AES-256-GCM, a fiók-token ebben van, nem az OS kulcstárban |
+| Google OAuth / bejelentkezés | kész (desktop: loopback + PKCE), a titkostárban |
+| PIN | kész (PBKDF2, `D_profile/pin.json`), zárolás hibázás után |
+| Profilkép | kész: saját kép (négyzetre vágva, ≤400 KB) vagy a Google-kép; `D_profile/avatar.json` |
+| Drive vault (D-mappa olvasás/írás/lista/mkdir/törlés) | kész, csak a `D` mappán belül; szinkron és cache **nincs** |
+| Napló (session-időbélyeg, fájlfa, tabok, scratchpad) | kész: `napló.md` mindig az első tab, minden megnyitáskor `## ÉÉÉÉ-HH-NN ÓÓ:PP` fejléc; `scratchpad.md`; Alt+0 / Alt+1–9 / Alt+c |
+| TODO / QTASK | kész (alap): `todo.json` kategóriákkal, `qtasks.json` (egy szó, Enter, legfrissebb 10) |
+| D-mód parancsok (`dl`, `dq`, `dt`, `ds`) | **nincs** |
+| Szakasz-csoportosítás, vizuális módú csoportosítás | **nincs** |
 | Billentyűparancs-konfig (Drive-ban tárolt) | **nincs** |
 | Mobil UI | **nincs** |
 
@@ -85,11 +101,18 @@ Egyszeri `-s`/`-k` kapcsolóval a mentett kulcs felülírható. A kulcsok fordí
 - **Android:** `tauri android init` még nem futott; a `./deploy build android` ezt elvégzi, ha kell.
 - **`-k` értelmezése:** feltételezésem: a "hosszú google oauth izé" az OAuth **kliens-azonosító** (client ID). Ha más, a `config.rs`-ben és a `deploy`-ban kell átnevezni.
 - **Windows cross-compile:** jelenleg csak Windows gépen. Ha Linuxról kell, cargo-xwin vagy hasonló kell.
-- **Bejelentkezés Linuxon:** secret service kell (gnome-keyring / KWallet), különben a fiók nem menthető. Build-függőség: `libdbus-1-dev`.
-- **Bejelentkezés Androidon:** még nincs (a loopback és a kulcstár másképp működik).
+- **Rust nincs fordítva:** a sandboxban nincs GTK/webkit2gtk, így a `cargo check` nem futott le. A backend kód (különösen a crate-API-k: `pbkdf2`, `aes-gcm`, `reqwest` 0.12, `open`, `url`) memóriából íródott; az első fordítás hibázhat.
+- **Frontend:** `tsc --noEmit` lefut; a vite build és a tényleges futás még nem volt kipróbálva.
+- **Titkostár:** `config_dir()/d-app/secrets.enc` (Linuxon `~/.config/d-app/`). Mesterjelszó nélkül nem nyílik meg. Elfelejtett mesterjelszó = a titkostár nem visszaállítható (`Kijelentkezés` törli).
+- **Mesterjelszó-próbálkozások:** memóriában számolódnak, újraindításkor nullázódnak.
+- **Bejelentkezés Androidon:** még nincs (a loopback és a titkostár másképp működik).
 - **PIN-zárolás:** a hibás próbálkozások számlálója memóriában van.
-- **Kulcstár:** a kulcsok sima JSON-ban, 600-as jogokkal állnak. Titkosítás később, ha kell.
+- **Kulcsok a deploy CLI-ben:** `~/.config/d-app/keys.json` (600), sima JSON; ez a fordítási kulcstár, nem a felhasználói titkostár.
 - **Vim-parancsok:** a `dX` (D-mód) parancsok és a csoportosítás még nincs; a CodeMirror vim-modul alapjai működnek.
+- **QTASK-automatikus törlés** (ha a szakasz azonos nevű) és a TODO-értesítések még nincsenek.
+- **Scratchpad egy sorban a főfájlban** még nincs megjelenítve.
+- **App-zárolás fókuszvesztésnél** még nincs.
+- **Billentyűparancs-konfig Drive-szinkron** még nincs.
 - **Mobil billentyűzet / gesztusok:** nincs megtervezve.
 
 ## 6. Változásnapló
@@ -99,3 +122,5 @@ Egyszeri `-s`/`-k` kapcsolóval a mentett kulcs felülírható. A kulcsok fordí
 - **0.1.2** — téma-rendszer (`core/themes.ts`): 5 stílus, Beállítások nézetben választható, localStorage-ban mentve. A Pixel téma fontjai (Silkscreen, VT323) még nincsenek a repóban.
 - **0.1.3** — új téma: „Freetime” (fekete alap, monospace címkék, halvány olajzöld, sötét bemenetek).
 - **0.2.0** — Google bejelentkezés (loopback + PKCE, `drive.file` scope), refresh token a kulcstárban, PIN (PBKDF2, Drive-on), kijelentkezés és zárolás a Beállításokban, D-mappára korlátozott Drive-elérés (`vault_read` / `vault_write`).
+- **0.2.1** — Mesterjelszó + helyi AES-256-GCM titkostár az OS kulcstár helyett. `D_profile` a Drive gyökerébe került (nem a `D` alá). Profilkép (saját vagy Google). Vault: lista, mappa-létrehozás, törlés.
+- **0.2.2** — Napló nézet (fájlfa, tabok, session-időbélyeg, scratchpad, Alt-billentyűk, olvasható fájlok szerkesztés-kapcsolóval, debounce-olt mentés), TODO és QTASK nézet. Régi demo szerkesztő modul törölve.

@@ -4,6 +4,8 @@ mod commands;
 mod config;
 mod drive;
 mod pin;
+mod profile;
+mod secrets;
 mod state;
 
 /// Az app belépési pontja (desktop és Android közös).
@@ -13,14 +15,22 @@ pub fn run() {
         .manage(state::AppState::new())
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
+            api::secrets_status,
+            api::secrets_setup,
+            api::secrets_unlock,
             api::auth_status,
             api::auth_login,
             api::auth_logout,
             api::pin_status,
             api::pin_set,
             api::pin_verify,
+            api::avatar_get,
+            api::avatar_set,
+            api::vault_list,
             api::vault_read,
             api::vault_write,
+            api::vault_mkdir,
+            api::vault_delete,
         ])
         .run(tauri::generate_context!())
         .expect("a D indítása sikertelen");

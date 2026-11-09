@@ -97,4 +97,50 @@ html, body, #app {
   cursor: pointer;
 }
 .auth-button:disabled { opacity: 0.5; cursor: default; }
-.settings-account { display: flex; gap: 8px; margin-top: 16px; }
+.settings-account { display: flex; gap: 8px; margin-top: 16px; align-items: center; flex-wrap: wrap; }
+.settings-block { margin-top: 28px; }
+.settings-block h2 { margin: 0 0 12px; font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.avatar-preview { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; border: var(--border-w) solid var(--border); background: var(--surface); }
+.auth-avatar { width: 72px; height: 72px; border-radius: 50%; object-fit: cover; justify-self: center; border: var(--border-w) solid var(--border); }
+[hidden] { display: none !important; }
+
+/* Munkaterület: fájlfa, tabok, szerkesztő */
+.workspace { display: grid; grid-template-columns: 220px minmax(0, 1fr); height: 100%; width: 100%; min-height: 0; }
+.explorer { display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-right: var(--border-w) solid var(--border); }
+.explorer-head { display: flex; gap: 4px; flex-wrap: wrap; padding: 8px; align-items: center; }
+.explorer-title { font-family: var(--mono); font-weight: 600; margin-right: auto; }
+.explorer-input { margin: 0 8px 8px; font-family: var(--mono); padding: 6px; background: var(--bg); color: var(--text); border: var(--border-w) solid var(--border); border-radius: var(--radius); }
+.tree { overflow: auto; flex: 1; min-height: 0; padding: 4px 0; }
+.tree-row { display: flex; align-items: center; gap: 4px; padding-right: 6px; }
+.tree-item { flex: 1; min-width: 0; text-align: left; background: none; border: none; color: var(--text); font-family: var(--mono); font-size: 0.85rem; padding: 4px 6px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-item:hover, .tree-action:hover { color: var(--accent); }
+.tree-action { background: none; border: var(--border-w) solid var(--border); color: var(--muted); font-family: var(--mono); font-size: 0.75rem; padding: 2px 6px; border-radius: var(--radius); cursor: pointer; }
+.tree-del { background: none; border: none; color: var(--muted); cursor: pointer; font-family: var(--mono); }
+.tree-del:hover { color: var(--accent); }
+.tree-empty { margin: 8px; color: var(--muted); font-size: 0.85rem; }
+.workspace-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.tabs { display: flex; gap: 2px; overflow-x: auto; background: var(--surface); border-bottom: var(--border-w) solid var(--border); padding: 4px 4px 0; }
+.tab { display: flex; align-items: center; gap: 6px; background: none; border: none; color: var(--muted); font-family: var(--mono); font-size: 0.85rem; padding: 6px 10px; cursor: pointer; border-radius: var(--radius) var(--radius) 0 0; white-space: nowrap; }
+.tab.active { color: var(--text); background: var(--bg); }
+.tab-close { opacity: 0.6; }
+.tab-close:hover { opacity: 1; }
+.tab-tools { display: flex; align-items: center; gap: 12px; padding: 4px 8px; min-height: 30px; border-bottom: var(--border-w) solid var(--border); }
+.tab-status { color: var(--muted); font-size: 0.8rem; font-family: var(--mono); }
+.panes { position: relative; flex: 1; min-height: 0; }
+.pane { position: absolute; inset: 0; overflow: hidden; }
+.cm-editor { height: 100%; background: var(--bg); color: var(--text); }
+.cm-scroller { font-family: var(--mono); }
+.cm-gutters { background: var(--surface) !important; color: var(--muted) !important; border-right: var(--border-w) solid var(--border) !important; }
+.cm-activeLine, .cm-activeLineGutter { background: var(--surface) !important; }
+.cm-cursor { border-left-color: var(--accent) !important; }
+
+/* TODO / QTASK */
+.todo { padding: 24px; overflow: auto; max-width: 720px; display: grid; gap: 12px; align-content: start; width: 100%; }
+.todo h2 { margin: 16px 0 0; font-size: 0.85rem; letter-spacing: 0.08em; color: var(--muted); text-transform: uppercase; }
+.todo-form { display: grid; grid-template-columns: minmax(0, 1fr) 140px auto; gap: 6px; }
+.todo-form input, .todo > input { font-family: var(--mono); padding: 8px; background: var(--surface); color: var(--text); border: var(--border-w) solid var(--border); border-radius: var(--radius); min-width: 0; }
+.todo-cat { margin-top: 10px; font-family: var(--mono); font-size: 0.75rem; color: var(--accent); letter-spacing: 0.08em; }
+.todo-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.todo-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.todo-text.done { text-decoration: line-through; color: var(--muted); }
+.todo-text.qtask { font-family: var(--mono); letter-spacing: 0.06em; }

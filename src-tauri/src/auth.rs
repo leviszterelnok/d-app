@@ -1,5 +1,5 @@
 //! Google bejelentkezés: installed-app flow, loopback-visszahívás és PKCE.
-//! A fiók (refresh token + e-mail) az OS kulcstárában van, nem fájlban.
+//! A tokenek eredménye a `secrets` modulba kerül, nem ide.
 
 use crate::config;
 use crate::state::err;
@@ -11,8 +11,6 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-const KEYRING_SERVICE: &str = "hu.leviszterelnok.d";
-const KEYRING_USER: &str = "account";
 /// Csak a Drive-ban az app által létrehozott fájlokhoz fér hozzá.
 const SCOPES: &str = "openid email profile https://www.googleapis.com/auth/drive.file";
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -20,6 +18,7 @@ const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const USERINFO_URL: &str = "https://openidconnect.googleapis.com/v1/userinfo";
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 
+/// A titkosítva tárolt fiók.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct StoredAccount {
     pub refresh_token: String,
@@ -39,9 +38,12 @@ struct TokenResponse {
     refresh_token: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct UserInfo {
-    email: Option<String>,
+#[derive(Deserialize, Default)]
+pub struct Profile {
+    #[serde(default)]
+    pub email: Option<String>,
+    #[serde(default)]
+    pub picture: Option<String>,
 }
 
 fn random_b64(bytes: usize) -> String {
@@ -202,8 +204,8 @@ async fn parse_token(response: reqwest::Response) -> Result<TokenSet, String> {
     })
 }
 
-/// A bejelentkezett fiók e-mail-címe (csak megjelenítésre).
-pub async fn email_of(http: &reqwest::Client, access_token: &str) -> Result<Option<String>, String> {
+/// A bejelentkezett fiók e-mailje és profilképe (a Google-oldali adatok).
+pub async fn profile_of(http: &reqwest::Client, access_token: &str) -> Result<Profile, String> {
     let response = http
         .get(USERINFO_URL)
         .bearer_auth(access_token)
@@ -213,26 +215,5 @@ pub async fn email_of(http: &reqwest::Client, access_token: &str) -> Result<Opti
     if !response.status().is_success() {
         return Err("nem sikerült lekérni a fiók adatait".to_string());
     }
-    let info: UserInfo = response.json().await.map_err(err)?;
-    Ok(info.email)
-}
-
-fn entry() -> Result<keyring::Entry, String> {
-    keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).map_err(err)
-}
-
-pub fn load_account() -> Option<StoredAccount> {
-    let raw = entry().ok()?.get_password().ok()?;
-    serde_json::from_str(&raw).ok()
-}
-
-pub fn store_account(account: &StoredAccount) -> Result<(), String> {
-    let raw = serde_json::to_string(account).map_err(err)?;
-    entry()?.set_password(&raw).map_err(err)
-}
-
-pub fn clear_account() {
-    if let Ok(e) = entry() {
-        let _ = e.delete_credential();
-    }
+    response.json().await.map_err(err)
 }
