@@ -1,0 +1,25 @@
+# Node / frontend
+node_modules/
+dist/
+*.local
+
+# Tauri / Rust
+src-tauri/target/
+src-tauri/gen/
+
+# Build output
+build/
+bin/
+*.zip
+*.apk
+*.aab
+*.exe
+*.msi
+*.AppImage
+*.deb
+*.rpm
+
+# Secrets — soha ne commitolj
+.env
+.env.*
+!.env.example
