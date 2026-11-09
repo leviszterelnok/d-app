@@ -1,21 +1,15 @@
-/* Színek CSS változóként — a téma később csak ezeket cseréli. */
+/* Minden érték a témából jön (src/core/themes.ts állítja a CSS-változókat). */
 :root {
   --bg: #f4f4f5;
   --surface: #e6e6e8;
   --text: #1c1c1f;
   --muted: #6b6b73;
   --accent: #3b6ea8;
-  color-scheme: light dark;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1b1b1e;
-    --surface: #26262a;
-    --text: #e6e6ea;
-    --muted: #8a8a94;
-    --accent: #6f9fd6;
-  }
+  --border: #c8c8cd;
+  --border-w: 1px;
+  --radius: 6px;
+  --font: system-ui, sans-serif;
+  --mono: ui-monospace, Menlo, Consolas, monospace;
 }
 
 * { box-sizing: border-box; }
@@ -25,7 +19,7 @@ html, body, #app {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: system-ui, sans-serif;
+  font-family: var(--font);
 }
 
 .shell { display: flex; height: 100%; }
@@ -45,7 +39,8 @@ html, body, #app {
   padding: 6px 10px;
   text-align: left;
   cursor: pointer;
-  border-radius: 6px;
+  border-radius: var(--radius);
+  font: inherit;
 }
 
 .shell-nav button.active { color: var(--accent); background: var(--bg); }
@@ -53,3 +48,25 @@ html, body, #app {
 .shell-content { flex: 1; min-width: 0; min-height: 0; display: flex; }
 .shell-content > * { flex: 1; min-width: 0; }
 .cm-editor { height: 100%; }
+.cm-editor .cm-content, .cm-editor .cm-gutters { font-family: var(--mono); }
+
+/* Beállítások nézet */
+.settings { padding: 24px; overflow: auto; }
+.settings h2 { margin: 0 0 16px; font-size: 1.1rem; }
+.theme-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.theme-option {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface);
+  color: var(--text);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.theme-option[aria-pressed="true"] { border-color: var(--accent); }
+.theme-swatches { display: flex; gap: 4px; }
+.theme-swatches span { flex: 1; height: 18px; border-radius: 3px; border: 1px solid rgba(128, 128, 128, 0.4); }

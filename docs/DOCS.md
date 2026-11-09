@@ -22,7 +22,9 @@ src/                      frontend (TypeScript)
   core/registry.ts        modul-regiszter (nézetek regisztrálnak magukat)
   modules/index.ts        az összes modul importja — új modul ide kerül
   modules/editor/         szövegszerkesztő nézet (CodeMirror + vim)
-  styles.css              témaváltozók (CSS custom properties)
+  core/themes.ts          témák (színek, font, élek) + CSS-változók alkalmazása, mentés
+  modules/settings/       Beállítások nézet: stílusválasztó
+  styles.css              váz-stílusok, a témák CSS-változóit használja
 src-tauri/                backend (Rust)
   src/lib.rs              Tauri builder, parancs-regisztráció
   src/commands.rs         frontendnek hívható parancsok
@@ -66,6 +68,8 @@ Egyszeri `-s`/`-k` kapcsolóval a mentett kulcs felülírható. A kulcsok fordí
 | Deploy CLI (`./deploy`) | kulcstár, setup, build/debug/dev/run/icons/clean váz kész; **nincs még lefuttatva fordításra** |
 | Shell / nézetregiszter | váz kész |
 | Szerkesztő (CodeMirror + vim) | alap kész, vim-mód alapbeállítással |
+| Stílusok / Beállítások | 5 téma (Alap világos/sötét, Grafit, Óceán, Pixel), választás mentve. A Pixel fontjai még nincsenek becsatolva (fallback). |
+| Pixel-szerkesztő (atlas) | **nincs**, később tervezzük |
 | Google OAuth / bejelentkezés | **nincs** |
 | PIN és profilkép | **nincs** |
 | Drive szinkron és cache | **nincs** |
@@ -89,3 +93,4 @@ Egyszeri `-s`/`-k` kapcsolóval a mentett kulcs felülírható. A kulcsok fordí
 
 - **0.1.0 (váz)** — előző Flutter-alap törölve a `main`-ről (history megmaradt). Tauri 2 + TS váz, modul-regiszter, CodeMirror+vim szerkesztő alap, ez a dokumentáció.
 - **0.1.1** — `build.sh` / `debug.sh` helyett egységes `./deploy` CLI: kulcstár (`key set/show/clear`), `setup`, `build`, `debug`, `dev`, `run`, `icons`, `clean`.
+- **0.1.2** — téma-rendszer (`core/themes.ts`): 5 stílus, Beállítások nézetben választható, localStorage-ban mentve. A Pixel téma fontjai (Silkscreen, VT323) még nincsenek a repóban.
