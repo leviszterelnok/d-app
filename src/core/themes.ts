@@ -71,6 +71,15 @@ export const THEMES: readonly Theme[] = [
     radius: "0px",
     borderWidth: "3px",
   },
+  {
+    id: "freetime",
+    name: "Freetime",
+    colors: { bg: "#0d0d0d", surface: "#161616", text: "#c8c8c2", muted: "#5c5c52", accent: "#8fb596", border: "#242424" },
+    font: SYSTEM_FONT,
+    mono: '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace',
+    radius: "4px",
+    borderWidth: "1px",
+  },
 ];
 
 const STORAGE_KEY = "d.theme";

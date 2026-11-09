@@ -68,7 +68,7 @@ Egyszeri `-s`/`-k` kapcsolóval a mentett kulcs felülírható. A kulcsok fordí
 | Deploy CLI (`./deploy`) | kulcstár, setup, build/debug/dev/run/icons/clean váz kész; **nincs még lefuttatva fordításra** |
 | Shell / nézetregiszter | váz kész |
 | Szerkesztő (CodeMirror + vim) | alap kész, vim-mód alapbeállítással |
-| Stílusok / Beállítások | 5 téma (Alap világos/sötét, Grafit, Óceán, Pixel), választás mentve. A Pixel fontjai még nincsenek becsatolva (fallback). |
+| Stílusok / Beállítások | 6 téma (Alap világos/sötét, Grafit, Óceán, Pixel, Freetime), választás mentve. A Pixel fontjai még nincsenek becsatolva (fallback). |
 | Pixel-szerkesztő (atlas) | **nincs**, később tervezzük |
 | Google OAuth / bejelentkezés | **nincs** |
 | PIN és profilkép | **nincs** |
@@ -94,3 +94,4 @@ Egyszeri `-s`/`-k` kapcsolóval a mentett kulcs felülírható. A kulcsok fordí
 - **0.1.0 (váz)** — előző Flutter-alap törölve a `main`-ről (history megmaradt). Tauri 2 + TS váz, modul-regiszter, CodeMirror+vim szerkesztő alap, ez a dokumentáció.
 - **0.1.1** — `build.sh` / `debug.sh` helyett egységes `./deploy` CLI: kulcstár (`key set/show/clear`), `setup`, `build`, `debug`, `dev`, `run`, `icons`, `clean`.
 - **0.1.2** — téma-rendszer (`core/themes.ts`): 5 stílus, Beállítások nézetben választható, localStorage-ban mentve. A Pixel téma fontjai (Silkscreen, VT323) még nincsenek a repóban.
+- **0.1.3** — új téma: „Freetime” (fekete alap, monospace címkék, halvány olajzöld, sötét bemenetek).
