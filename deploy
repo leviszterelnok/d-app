@@ -1,0 +1,355 @@
+#!/usr/bin/env node
+// D — egységes fejlesztői/build CLI: kulcsok mentése, előfeltételek, build, debug, futtatás, takarítás.
+// Függőség nélkül, Node 18+-szal fut. Használat: ./deploy help
+
+import { spawn, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+  chmodSync,
+} from "node:fs";
+import { homedir, platform } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = dirname(fileURLToPath(import.meta.url));
+const IS_WIN = platform() === "win32";
+const KEYS_FILE =
+  process.env.D_KEYS_FILE ?? join(homedir(), ".config", "d-app", "keys.json");
+const TARGETS = ["linux", "windows", "android"];
+const MODES = ["release", "debug"];
+
+// ---------- kimenet ----------
+
+const tty = process.stdout.isTTY;
+const paint = (code, s) => (tty ? `\x1b[${code}m${s}\x1b[0m` : s);
+const info = (m) => console.log(paint("1", "▸ ") + m);
+const ok = (m) => console.log(paint("32", "✓ ") + m);
+const warn = (m) => console.warn(paint("33", "! ") + m);
+function die(m, hint) {
+  console.error(paint("31", "✗ ") + m);
+  if (hint) console.error(paint("2", "  " + hint));
+  process.exit(1);
+}
+
+// ---------- argumentumok ----------
+
+function parseArgs(argv) {
+  const out = { _: [], flags: {} };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const value = () => {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith("-")) die(`${a} után érték kell`);
+      return v;
+    };
+    switch (a) {
+      case "-r":
+      case "--run":
+        out.flags.run = true;
+        break;
+      case "-s":
+      case "--client-secret":
+        out.flags.secret = value();
+        break;
+      case "-k":
+      case "--key":
+        out.flags.key = value();
+        break;
+      case "-m":
+      case "--mode":
+        out.flags.mode = value();
+        break;
+      case "--all":
+        out.flags.all = true;
+        break;
+      case "-h":
+      case "--help":
+        out.flags.help = true;
+        break;
+      default:
+        if (a.startsWith("-")) die(`ismeretlen kapcsoló: ${a}`, "Súgó: ./deploy help");
+        out._.push(a);
+    }
+  }
+  return out;
+}
+
+// ---------- kulcstár (a repón kívül, 600-as jogokkal) ----------
+
+function loadKeys() {
+  if (!existsSync(KEYS_FILE)) return {};
+  try {
+    return JSON.parse(readFileSync(KEYS_FILE, "utf8"));
+  } catch {
+    die(`sérült kulcsfájl: ${KEYS_FILE}`, "Töröld: ./deploy key clear");
+  }
+}
+
+function saveKeys(keys) {
+  mkdirSync(dirname(KEYS_FILE), { recursive: true });
+  writeFileSync(KEYS_FILE, JSON.stringify(keys, null, 2) + "\n");
+  if (!IS_WIN) chmodSync(KEYS_FILE, 0o600);
+}
+
+const mask = (s) => (s ? `${s.slice(0, 4)}…${s.slice(-3)}` : "—");
+
+/** Kulcsok: a kapcsolóból, ha megadták, különben a mentettből. */
+function resolveKeys(flags, { optional = false } = {}) {
+  const stored = loadKeys();
+  const key = flags.key ?? stored.clientId;
+  const secret = flags.secret ?? stored.clientSecret;
+  if (!key || !secret) {
+    const msg = "hiányzó Google kulcsok";
+    const hint = "Mentsd el egyszer: ./deploy key set -s <client-secret> -k <client-id>";
+    if (optional) {
+      warn(`${msg} — a build kulcsok nélkül fut (Google bejelentkezés nem működik)`);
+      return { key: "", secret: "" };
+    }
+    die(msg, hint);
+  }
+  return { key, secret };
+}
+
+// ---------- folyamatok ----------
+
+function run(cmd, args, { env = {}, cwd = ROOT } = {}) {
+  const r = spawnSync(cmd, args, {
+    cwd,
+    stdio: "inherit",
+    env: { ...process.env, ...env },
+    shell: IS_WIN, // Windowson az npx/npm .cmd, shell nélkül nem fut
+  });
+  if (r.error) die(`${cmd} nem indítható: ${r.error.message}`);
+  if (r.status !== 0) die(`${cmd} ${args.join(" ")} hibával állt le (${r.status})`);
+}
+
+function has(cmd) {
+  const probe = IS_WIN ? "where" : "which";
+  return spawnSync(probe, [cmd], { stdio: "ignore" }).status === 0;
+}
+
+function launch(exe) {
+  if (!existsSync(exe)) die(`nincs build kimenet: ${exe}`, "Építs előbb: ./deploy build linux");
+  spawn(exe, [], { detached: true, stdio: "ignore" }).unref();
+  ok(`elindítva: ${exe}`);
+}
+
+function findFiles(dir, pred, out = []) {
+  if (!existsSync(dir)) return out;
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) findFiles(p, pred, out);
+    else if (pred(p)) out.push(p);
+  }
+  return out;
+}
+
+const binPath = (mode) =>
+  join(ROOT, "src-tauri", "target", mode, IS_WIN ? "d-app.exe" : "d-app");
+
+function ensureNodeModules() {
+  if (existsSync(join(ROOT, "node_modules"))) return;
+  info("npm-csomagok telepítése");
+  run("npm", [existsSync(join(ROOT, "package-lock.json")) ? "ci" : "install"]);
+}
+
+// ---------- parancsok ----------
+
+function cmdKey(sub, flags) {
+  switch (sub) {
+    case "set": {
+      if (!flags.key || !flags.secret) die("key set: -s és -k is kell");
+      saveKeys({ clientId: flags.key, clientSecret: flags.secret });
+      ok(`kulcsok elmentve: ${KEYS_FILE}`);
+      break;
+    }
+    case "show": {
+      const k = loadKeys();
+      if (!k.clientId) {
+        warn("nincs mentett kulcs");
+        break;
+      }
+      console.log(`client id: ${mask(k.clientId)}`);
+      console.log(`secret:    ${mask(k.clientSecret)}`);
+      break;
+    }
+    case "clear":
+      rmSync(KEYS_FILE, { force: true });
+      ok("kulcsok törölve");
+      break;
+    default:
+      die("key: set | show | clear");
+  }
+}
+
+function cmdSetup() {
+  info("előfeltételek ellenőrzése");
+  let missing = 0;
+  for (const cmd of ["node", "npm", "cargo", "rustc"]) {
+    if (has(cmd)) ok(cmd);
+    else {
+      missing++;
+      warn(`hiányzik: ${cmd}`);
+    }
+  }
+  if (platform() === "linux") {
+    const pc = spawnSync("pkg-config", ["--exists", "gtk+-3.0", "webkit2gtk-4.1"]);
+    if (pc.status === 0) ok("GTK3 + webkit2gtk-4.1");
+    else {
+      missing++;
+      warn("hiányzik: GTK3 / webkit2gtk-4.1 fejlesztőcsomag");
+    }
+  }
+  if (missing) {
+    die(
+      `${missing} hiányzó előfeltétel`,
+      "Debian/Ubuntu: libwebkit2gtk-4.1-dev libgtk-3-dev build-essential | Arch: webkit2gtk-4.1 base-devel",
+    );
+  }
+  run("npm", ["install"]);
+  ok("kész, indulhat a build");
+}
+
+function cmdBuild(target, flags) {
+  if (!TARGETS.includes(target)) die(`build: ${TARGETS.join(" | ")}`);
+  const mode = flags.mode ?? "release";
+  if (!MODES.includes(mode)) die(`mód: ${MODES.join(" | ")}`);
+  if (target === "windows" && !IS_WIN) die("a Windows build Windows gépen fut");
+
+  const { key, secret } = resolveKeys(flags);
+  const env = { D_GOOGLE_CLIENT_ID: key, D_GOOGLE_CLIENT_SECRET: secret };
+  const debugArgs = mode === "debug" ? ["--debug", "--no-bundle"] : [];
+  ensureNodeModules();
+
+  if (target === "android") {
+    if (!existsSync(join(ROOT, "src-tauri", "gen", "android"))) {
+      info("Android projekt inicializálása");
+      run("npx", ["tauri", "android", "init"], { env });
+    }
+    info(`Android build (${mode})`);
+    run("npx", ["tauri", "android", "build", ...debugArgs], { env });
+    ok("Android build kész");
+    if (flags.run) {
+      const [apk] = findFiles(
+        join(ROOT, "src-tauri", "gen", "android"),
+        (p) => p.endsWith(".apk") && p.includes(mode),
+      );
+      if (!apk) die("nincs APK a build után");
+      run("adb", ["install", "-r", apk]);
+      ok("telepítve");
+    }
+    return;
+  }
+
+  info(`${target} build (${mode})`);
+  run("npx", ["tauri", "build", ...debugArgs], { env });
+  ok(`${target} build kész`);
+  if (flags.run) launch(binPath(mode));
+}
+
+function cmdDebug(flags) {
+  cmdBuild("linux", { ...flags, mode: "debug" });
+}
+
+function cmdDev(flags) {
+  const { key, secret } = resolveKeys(flags, { optional: true });
+  ensureNodeModules();
+  run("npx", ["tauri", "dev"], { env: { D_GOOGLE_CLIENT_ID: key, D_GOOGLE_CLIENT_SECRET: secret } });
+}
+
+function cmdRun(flags) {
+  const mode = flags.mode ?? (existsSync(binPath("release")) ? "release" : "debug");
+  launch(binPath(mode));
+}
+
+function cmdIcons(png) {
+  if (!png) die("icons: add meg a forrás PNG-t (legalább 1024×1024)");
+  if (!existsSync(png)) die(`nincs ilyen fájl: ${png}`);
+  ensureNodeModules();
+  run("npx", ["tauri", "icon", png]);
+  ok("ikonok frissítve (src-tauri/icons)");
+}
+
+function cmdClean(flags) {
+  const targets = ["dist", join("src-tauri", "target")];
+  if (flags.all) targets.push("node_modules", join("src-tauri", "gen"));
+  for (const t of targets) {
+    rmSync(join(ROOT, t), { recursive: true, force: true });
+    ok(`törölve: ${t}`);
+  }
+}
+
+function usage() {
+  console.log(`D — deploy CLI
+
+Kulcsok (egyszer kell, a repón kívül tárolódnak: ${KEYS_FILE})
+  ./deploy key set -s <client-secret> -k <client-id>
+  ./deploy key show
+  ./deploy key clear
+
+Előkészítés
+  ./deploy setup                  előfeltételek ellenőrzése, npm install
+
+Build és futtatás
+  ./deploy build <linux|windows|android> [-m release|debug] [-r]
+  ./deploy debug [-r]             Linux debug build (nincs bundle)
+  ./deploy dev                    fejlesztői mód (tauri dev, hot reload)
+  ./deploy run [-m release|debug] utolsó desktop build indítása
+
+Egyéb
+  ./deploy icons <logo.png>       ikonok generálása a forrásból
+  ./deploy clean [--all]          build-kimenet törlése (--all: node_modules, android gen is)
+
+Kapcsolók
+  -s, --client-secret VAL   Google OAuth kliens-titok (felülírja a mentettet)
+  -k, --key VAL             Google OAuth kliens-azonosító (felülírja a mentettet)
+  -m, --mode MODE           release | debug
+  -r, --run                 build után indítás (Android: adb install)
+  -h, --help                súgó`);
+}
+
+// ---------- belépés ----------
+
+const parsed = parseArgs(process.argv.slice(2));
+const [cmd, arg] = parsed._;
+const flags = parsed.flags;
+
+if (!cmd || cmd === "help" || flags.help) {
+  usage();
+  process.exit(0);
+}
+
+switch (cmd) {
+  case "key":
+    cmdKey(arg, flags);
+    break;
+  case "setup":
+    cmdSetup();
+    break;
+  case "build":
+    cmdBuild(arg, flags);
+    break;
+  case "debug":
+    cmdDebug(flags);
+    break;
+  case "dev":
+    cmdDev(flags);
+    break;
+  case "run":
+    cmdRun(flags);
+    break;
+  case "icons":
+    cmdIcons(arg);
+    break;
+  case "clean":
+    cmdClean(flags);
+    break;
+  default:
+    usage();
+    die(`ismeretlen parancs: ${cmd}`);
+}
