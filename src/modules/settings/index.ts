@@ -2,6 +2,8 @@ import { api } from "../../core/api";
 import { avatarDataUrl } from "../../core/image";
 import { registerView } from "../../core/registry";
 import { applyTheme, getActiveThemeId, getThemes, Theme } from "../../core/themes";
+import { D_COMMANDS, DCommand, Config, getConfig, saveConfig } from "../../core/config";
+import { applyKeybinds } from "../../core/dcommands";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -122,12 +124,101 @@ function accountSection(): HTMLElement {
   return wrap;
 }
 
+function numberInput(value: number, label: string): HTMLLabelElement {
+  const wrap = el("label", "config-field");
+  const span = el("span");
+  span.textContent = label;
+  const input = el("input");
+  input.type = "number";
+  input.min = "1";
+  input.value = String(value);
+  input.dataset.role = "value";
+  wrap.append(span, input);
+  return wrap;
+}
+
+/** Billentyűk (D-parancsok) és szesszió-időzítések. A mentés a Drive-ra íródik (config.json). */
+function configSection(): HTMLElement {
+  const wrap = el("div", "settings-block");
+  const current = getConfig();
+  const list = el("div", "keybind-list");
+  const status = el("p", "auth-note");
+
+  const addRow = (key: string, command: DCommand) => {
+    const row = el("div", "keybind-row");
+    const keyInput = el("input");
+    keyInput.value = key;
+    keyInput.maxLength = 2;
+    keyInput.dataset.role = "key";
+    keyInput.placeholder = "dx";
+    const select = el("select");
+    for (const option of D_COMMANDS) {
+      const opt = el("option");
+      opt.value = option;
+      opt.textContent = option;
+      opt.selected = option === command;
+      select.append(opt);
+    }
+    const del = el("button", "tree-del");
+    del.textContent = "×";
+    del.addEventListener("click", () => row.remove());
+    row.append(keyInput, select, del);
+    list.append(row);
+  };
+
+  for (const [key, command] of Object.entries(current.keybinds)) addRow(key, command);
+
+  const add = button("+ billentyű");
+  add.addEventListener("click", () => addRow("d", D_COMMANDS[0]));
+
+  const session = el("div", "config-row");
+  session.append(
+    numberInput(current.session.resumeMin, "újranyitás-ablak (perc)"),
+    numberInput(current.session.idleMin, "új szesszió szünet után (perc)"),
+  );
+
+  const save = button("Mentés");
+  save.addEventListener("click", async () => {
+    const binds: Record<string, DCommand> = {};
+    for (const row of list.querySelectorAll<HTMLElement>(".keybind-row")) {
+      const key = row.querySelector<HTMLInputElement>("input")?.value.trim().toLowerCase() ?? "";
+      const command = row.querySelector("select")?.value as DCommand | undefined;
+      if (!/^d[a-z]$/.test(key) || !command) {
+        status.textContent = `érvénytelen billentyű: "${key}" (dx alakú legyen)`;
+        return;
+      }
+      binds[key] = command;
+    }
+    const values = [...session.querySelectorAll<HTMLInputElement>("input")].map((i) => Number(i.value));
+    if (values.some((v) => !(v > 0))) {
+      status.textContent = "az időzítések pozitív számok legyenek";
+      return;
+    }
+    const next: Config = {
+      keybinds: binds,
+      session: { resumeMin: values[0], idleMin: values[1] },
+    };
+    try {
+      await saveConfig(next);
+      applyKeybinds(next.keybinds);
+      status.textContent = "konfig mentve";
+    } catch (error) {
+      status.textContent = String(error);
+    }
+  });
+
+  const row = el("div", "settings-account");
+  row.append(add, save);
+  wrap.append(heading("D-parancsok és szesszió"), list, row, session, status);
+  return wrap;
+}
+
 registerView({
   id: "settings",
   title: "Beállítások",
   mount(host) {
     const section = el("section", "settings");
-    section.append(themeSection(), avatarSection(), accountSection());
+    section.append(themeSection(), avatarSection(), configSection(), accountSection());
     host.append(section);
   },
 });

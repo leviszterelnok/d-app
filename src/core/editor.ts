@@ -1,4 +1,4 @@
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorState, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { vim } from "@replit/codemirror-vim";
 import { basicSetup } from "codemirror";
@@ -14,7 +14,13 @@ export interface EditorHandle {
  * CodeMirror + Vim. A Vim a basicSetup ELÉ kerül, különben a billentyűk nem a vimhez futnak.
  * Alapból csak olvasható; `setEditable(true)` engedi a szerkesztést.
  */
-export function createEditor(parent: HTMLElement, doc: string, onChange: () => void): EditorHandle {
+export function createEditor(
+  parent: HTMLElement,
+  doc: string,
+  onChange: () => void,
+  extra: Extension[] = [],
+  startEditable = false,
+): EditorHandle {
   const editable = new Compartment();
   const view = new EditorView({
     parent,
@@ -23,10 +29,11 @@ export function createEditor(parent: HTMLElement, doc: string, onChange: () => v
       extensions: [
         vim(),
         basicSetup,
-        editable.of(EditorState.readOnly.of(true)),
+        editable.of(EditorState.readOnly.of(!startEditable)),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) onChange();
         }),
+        ...extra,
       ],
     }),
   });

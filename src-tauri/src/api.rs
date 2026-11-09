@@ -152,6 +152,16 @@ pub async fn vault_list(state: State<'_, AppState>, path: String) -> Result<Vec<
 }
 
 #[tauri::command]
+pub async fn config_read(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    profile::config_read(&state).await
+}
+
+#[tauri::command]
+pub async fn config_write(state: State<'_, AppState>, content: String) -> Result<(), String> {
+    profile::config_write(&state, &content).await
+}
+
+#[tauri::command]
 pub async fn vault_read(state: State<'_, AppState>, path: String) -> Result<Option<String>, String> {
     drive::read(&state, VAULT, &path).await
 }

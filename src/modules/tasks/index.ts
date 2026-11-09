@@ -1,38 +1,21 @@
-import { api } from "../../core/api";
+import {
+  latestQTasks,
+  loadQTasks,
+  loadTodos,
+  mutateQTasks,
+  mutateTodos,
+  QTask,
+  TASKS_CHANGED,
+  TodoItem,
+} from "../../core/tasks";
 import { registerView } from "../../core/registry";
 
 /**
- * TODO: kategóriás feladatok, és QTASK: egy szavas, nagybetűs gondolatok, a legfrissebb 10 látszik.
- * Mindkettő JSON-ként a D mappában (`todo.json`, `qtasks.json`).
+ * TODO (kategóriás teendők) és QTASK (egy szavas, nagybetűs gondolatok, a legfrissebb 10).
+ * Az adatok a tasks rétegben vannak; ez a nézet csak megjelenít és műveleteket indít.
  */
 
-const TODO_PATH = "todo.json";
-const QTASK_PATH = "qtasks.json";
-const QTASK_SHOWN = 10;
-const SAVE_DELAY_MS = 500;
 const DEFAULT_CATEGORY = "általános";
-
-interface TodoItem {
-  id: string;
-  text: string;
-  category: string;
-  done: boolean;
-  createdAt: number;
-}
-
-interface QTask {
-  id: string;
-  text: string;
-  createdAt: number;
-}
-
-interface TodoFile {
-  items: TodoItem[];
-}
-
-interface QTaskFile {
-  items: QTask[];
-}
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -44,16 +27,7 @@ function uid(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 }
 
-async function loadJson<T>(path: string, fallback: T): Promise<T> {
-  const raw = await api.vaultRead(path);
-  return raw === null ? fallback : (JSON.parse(raw) as T);
-}
-
-function mountTodo(host: HTMLElement): () => void {
-  let todo: TodoItem[] = [];
-  let qtasks: QTask[] = [];
-  let timer: number | null = null;
-
+function mountTasks(host: HTMLElement): () => void {
   const page = el("div", "todo");
   const todoHead = el("h2");
   todoHead.textContent = "Feladatok";
@@ -78,22 +52,10 @@ function mountTodo(host: HTMLElement): () => void {
   page.append(todoHead, form, todoList, qHead, qInput, qList, status);
   host.append(page);
 
-  function changed(): void {
-    status.textContent = "…";
-    if (timer !== null) window.clearTimeout(timer);
-    timer = window.setTimeout(() => void flush(), SAVE_DELAY_MS);
-  }
-
-  async function flush(): Promise<void> {
-    timer = null;
-    try {
-      await api.vaultWrite(TODO_PATH, JSON.stringify({ items: todo }, null, 2));
-      await api.vaultWrite(QTASK_PATH, JSON.stringify({ items: qtasks }, null, 2));
-      status.textContent = "mentve";
-    } catch (error) {
-      status.textContent = String(error);
-    }
-  }
+  let disposed = false;
+  const report = (error: unknown) => {
+    status.textContent = String(error);
+  };
 
   function todoRow(item: TodoItem): HTMLElement {
     const row = el("div", "todo-row");
@@ -101,9 +63,7 @@ function mountTodo(host: HTMLElement): () => void {
     check.type = "checkbox";
     check.checked = item.done;
     check.addEventListener("change", () => {
-      item.done = check.checked;
-      changed();
-      render();
+      mutateTodos((items) => items.map((i) => (i.id === item.id ? { ...i, done: check.checked } : i))).catch(report);
     });
     const label = el("span", "todo-text");
     label.textContent = item.text;
@@ -111,9 +71,7 @@ function mountTodo(host: HTMLElement): () => void {
     const del = el("button", "tree-del");
     del.textContent = "×";
     del.addEventListener("click", () => {
-      todo = todo.filter((i) => i.id !== item.id);
-      changed();
-      render();
+      mutateTodos((items) => items.filter((i) => i.id !== item.id)).catch(report);
     });
     row.append(check, label, del);
     return row;
@@ -126,82 +84,77 @@ function mountTodo(host: HTMLElement): () => void {
     const del = el("button", "tree-del");
     del.textContent = "×";
     del.addEventListener("click", () => {
-      qtasks = qtasks.filter((x) => x.id !== q.id);
-      changed();
-      render();
+      mutateQTasks((items) => items.filter((x) => x.id !== q.id)).catch(report);
     });
     row.append(label, del);
     return row;
   }
 
-  function render(): void {
+  function renderTodos(items: TodoItem[]): void {
     todoList.replaceChildren();
     const groups = new Map<string, TodoItem[]>();
-    for (const item of todo) {
+    for (const item of items) {
       const key = item.category || DEFAULT_CATEGORY;
       groups.set(key, [...(groups.get(key) ?? []), item]);
     }
-    for (const [category, items] of groups) {
+    for (const [category, group] of groups) {
       const heading = el("div", "todo-cat");
       heading.textContent = category.toUpperCase();
-      todoList.append(heading);
-      for (const item of items) todoList.append(todoRow(item));
+      todoList.append(heading, ...group.map(todoRow));
     }
+  }
 
-    qList.replaceChildren();
-    const latest = [...qtasks].sort((a, b) => b.createdAt - a.createdAt).slice(0, QTASK_SHOWN);
-    for (const q of latest) qList.append(qRow(q));
+  function renderQTasks(items: QTask[]): void {
+    qList.replaceChildren(...latestQTasks(items).map(qRow));
+  }
+
+  async function refresh(): Promise<void> {
+    try {
+      const [todos, qtasks] = await Promise.all([loadTodos(), loadQTasks()]);
+      if (disposed) return;
+      renderTodos(todos);
+      renderQTasks(qtasks);
+      status.textContent = "";
+    } catch (error) {
+      report(error);
+    }
   }
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const text = textInput.value.trim();
     if (!text) return;
-    todo.push({
-      id: uid(),
-      text,
-      category: catInput.value.trim().toLowerCase(),
-      done: false,
-      createdAt: Date.now(),
-    });
+    const category = catInput.value.trim().toLowerCase();
     textInput.value = "";
-    changed();
-    render();
     textInput.focus();
+    mutateTodos((items) => [
+      ...items,
+      { id: uid(), text, category, done: false, createdAt: Date.now() },
+    ]).catch(report);
   });
 
   qInput.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
     const word = qInput.value.trim().split(/\s+/)[0]?.toUpperCase() ?? "";
     if (!word) return;
-    qtasks.push({ id: uid(), text: word, createdAt: Date.now() });
     qInput.value = "";
-    changed();
-    render();
+    mutateQTasks((items) => [...items, { id: uid(), text: word, createdAt: Date.now() }]).catch(report);
   });
 
-  void (async () => {
-    try {
-      todo = (await loadJson<TodoFile>(TODO_PATH, { items: [] })).items;
-      qtasks = (await loadJson<QTaskFile>(QTASK_PATH, { items: [] })).items;
-      render();
-    } catch (error) {
-      status.textContent = `betöltési hiba: ${String(error)}`;
-    }
-  })();
+  const onChanged = () => void refresh();
+  window.addEventListener(TASKS_CHANGED, onChanged);
+  void refresh();
 
   return () => {
-    if (timer !== null) {
-      window.clearTimeout(timer);
-      void flush();
-    }
+    disposed = true;
+    window.removeEventListener(TASKS_CHANGED, onChanged);
   };
 }
 
 registerView({
-  id: "todo",
+  id: "tasks",
   title: "TODO",
   mount(host) {
-    return mountTodo(host);
+    return mountTasks(host);
   },
 });

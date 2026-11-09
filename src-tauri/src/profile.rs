@@ -63,3 +63,19 @@ async fn google_picture(state: &AppState) -> Result<Option<String>, String> {
     }
     Ok(Some(format!("data:{mime};base64,{}", B64.encode(bytes))))
 }
+
+const CONFIG_FILE: &str = "config.json";
+const MAX_CONFIG_BYTES: usize = 200_000;
+
+/// A felhasználói konfig (billentyűparancsok, beállítások) nyers JSON-ja a `D_profile/config.json`-ból.
+pub async fn config_read(state: &AppState) -> Result<Option<String>, String> {
+    drive::read(state, PROFILE, CONFIG_FILE).await
+}
+
+/// Konfig mentése. A tartalmat a frontend állítja össze; a backend csak méretet ellenőriz.
+pub async fn config_write(state: &AppState, content: &str) -> Result<(), String> {
+    if content.len() > MAX_CONFIG_BYTES {
+        return Err("a konfig túl nagy".to_string());
+    }
+    drive::write(state, PROFILE, CONFIG_FILE, content).await
+}

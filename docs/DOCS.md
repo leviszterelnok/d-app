@@ -27,7 +27,12 @@ src/                      frontend (TypeScript)
   core/themes.ts          témák (színek, font, élek) + CSS-változók alkalmazása, mentés
   modules/auth/           mesterjelszó, bejelentkezés, PIN, hibaképernyő
   modules/workspace/      Napló nézet: fájlfa, tabok, session-időbélyeg, scratchpad, Alt-billentyűk
-  modules/todo/           TODO (kategóriák) és QTASK (egy szavas, legfrissebb 10)
+  modules/tasks/          TODO (kategóriák) és QTASK (egy szavas, legfrissebb 10)
+  modules/workspace/scratch.ts, search.ts   scratchpad panel, keresés
+  core/tasks.ts           TODO/QTASK tároló, sorosított írás, szekció-alapú QTASK-törlés
+  core/sessions.ts        napló-szesszió logika és a szesszió-fejléc kiemelése
+  core/dcommands.ts       D-parancsok (vim ex-parancsra képezve)
+  core/config.ts          felhasználói konfig (Drive: D_profile/config.json)
   modules/settings/       Beállítások: stílus, profilkép, zárolás, kijelentkezés
   styles.css              váz-stílusok, a témák CSS-változóit használja
 src-tauri/                backend (Rust)
@@ -89,7 +94,11 @@ Egyszeri `-s`/`-k` kapcsolóval a mentett kulcs felülírható. A kulcsok fordí
 | Drive vault (D-mappa olvasás/írás/lista/mkdir/törlés) | kész, csak a `D` mappán belül; szinkron és cache **nincs** |
 | Napló (session-időbélyeg, fájlfa, tabok, scratchpad) | kész: `napló.md` mindig az első tab, minden megnyitáskor `## ÉÉÉÉ-HH-NN ÓÓ:PP` fejléc; `scratchpad.md`; Alt+0 / Alt+1–9 / Alt+c |
 | TODO / QTASK | kész (alap): `todo.json` kategóriákkal, `qtasks.json` (egy szó, Enter, legfrissebb 10) |
-| D-mód parancsok (`dl`, `dq`, `dt`, `ds`) | **nincs** |
+| D-mód parancsok (`dl`, `dq`, `dt`, `ds`) | kész (vim normál módban, ex-parancsra képezve): `dl` zárolás, `dq` kurzor alatti szó QTASK-ként, `dt` aktuális sor TODO-ként, `ds` aktuális sor szekciócím (`## …`) |
+| Szesszió (napló) | kész: megnyitáskor új szesszió, ha ≥5 perce nem volt bezárva (újranyitás-ablak); gépelés után 30 perc szünetnél új szessziós fejléc a fájl végi üres sorra |
+| Keresés a jegyzetekben | kész (almappákkal együtt, sorszintű találatok) |
+| Scratchpad | kész: `scratchpad.md`, asztalin vékony jobb oszlop, mobilon vízszintesen görgethető sáv a napló mellett |
+| Konfig (billentyűk, időzítések) | kész: `D_profile/config.json` a Drive-on, Beállítások → D-parancsok és szesszió |
 | Szakasz-csoportosítás, vizuális módú csoportosítás | **nincs** |
 | Billentyűparancs-konfig (Drive-ban tárolt) | **nincs** |
 | Mobil UI | **nincs** |
@@ -109,8 +118,10 @@ Egyszeri `-s`/`-k` kapcsolóval a mentett kulcs felülírható. A kulcsok fordí
 - **PIN-zárolás:** a hibás próbálkozások számlálója memóriában van.
 - **Kulcsok a deploy CLI-ben:** `~/.config/d-app/keys.json` (600), sima JSON; ez a fordítási kulcstár, nem a felhasználói titkostár.
 - **Vim-parancsok:** a `dX` (D-mód) parancsok és a csoportosítás még nincs; a CodeMirror vim-modul alapjai működnek.
-- **QTASK-automatikus törlés** (ha a szakasz azonos nevű) és a TODO-értesítések még nincsenek.
-- **Scratchpad egy sorban a főfájlban** még nincs megjelenítve.
+- **QTASK-automatikus törlés:** kész, szekciócím egyezésnél (mentéskor és `ds`-nél). A TODO-értesítések még nincsenek.
+- **Keresésből a sorra ugrás** még nincs: a találat csak a fájlt nyitja meg.
+- **Szesszió-szabályok** értelmezése feltételezés: a 30 perc a gépelés nélküli idő, nem a nyitva töltött idő.
+- **D-parancsok tesztelése:** a vim-mappelés (`Vim.map`, `Vim.defineEx`) a @replit/codemirror-vim API-jára épül, ez még nincs kipróbálva.
 - **App-zárolás fókuszvesztésnél** még nincs.
 - **Billentyűparancs-konfig Drive-szinkron** még nincs.
 - **Mobil billentyűzet / gesztusok:** nincs megtervezve.
@@ -123,4 +134,5 @@ Egyszeri `-s`/`-k` kapcsolóval a mentett kulcs felülírható. A kulcsok fordí
 - **0.1.3** — új téma: „Freetime” (fekete alap, monospace címkék, halvány olajzöld, sötét bemenetek).
 - **0.2.0** — Google bejelentkezés (loopback + PKCE, `drive.file` scope), refresh token a kulcstárban, PIN (PBKDF2, Drive-on), kijelentkezés és zárolás a Beállításokban, D-mappára korlátozott Drive-elérés (`vault_read` / `vault_write`).
 - **0.2.1** — Mesterjelszó + helyi AES-256-GCM titkostár az OS kulcstár helyett. `D_profile` a Drive gyökerébe került (nem a `D` alá). Profilkép (saját vagy Google). Vault: lista, mappa-létrehozás, törlés.
+- **0.2.3** — Szesszió-logika (újranyitás 5 perc, új szessziós fejléc 30 perc szünet után, fájl végi üres soron), keresés, scratchpad panel, D-parancsok (`dl`/`dq`/`dt`/`ds`), konfig a Drive-on (`D_profile/config.json`), QTASK szekció-alapú automatikus törlés. A TODO-nézet a `core/tasks.ts` sorosított rétegére épül.
 - **0.2.2** — Napló nézet (fájlfa, tabok, session-időbélyeg, scratchpad, Alt-billentyűk, olvasható fájlok szerkesztés-kapcsolóval, debounce-olt mentés), TODO és QTASK nézet. Régi demo szerkesztő modul törölve.

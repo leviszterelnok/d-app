@@ -26,6 +26,8 @@ pub fn run() {
             api::pin_verify,
             api::avatar_get,
             api::avatar_set,
+            api::config_read,
+            api::config_write,
             api::vault_list,
             api::vault_read,
             api::vault_write,

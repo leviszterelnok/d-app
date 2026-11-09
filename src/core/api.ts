@@ -39,6 +39,9 @@ export const api = {
   avatarGet: () => invoke<string | null>("avatar_get"),
   avatarSet: (dataUrl: string | null) => invoke<void>("avatar_set", { dataUrl }),
 
+  configRead: () => invoke<string | null>("config_read"),
+  configWrite: (content: string) => invoke<void>("config_write", { content }),
+
   vaultList: (path: string) => invoke<VaultEntry[]>("vault_list", { path }),
   vaultRead: (path: string) => invoke<string | null>("vault_read", { path }),
   vaultWrite: (path: string, content: string) => invoke<void>("vault_write", { path, content }),

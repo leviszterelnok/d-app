@@ -144,3 +144,37 @@ html, body, #app {
 .todo-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .todo-text.done { text-decoration: line-through; color: var(--muted); }
 .todo-text.qtask { font-family: var(--mono); letter-spacing: 0.06em; }
+
+/* Napló + scratchpad: asztalin egymás mellett, mobilon vízszintesen görgethető sáv */
+.split { display: flex; min-width: 0; min-height: 0; overflow-x: auto; scroll-snap-type: x mandatory; }
+.split > * { scroll-snap-align: start; }
+.workspace-main { flex: 1 1 0; }
+.scratch { flex: 0 0 240px; display: flex; flex-direction: column; min-height: 0; border-left: var(--border-w) solid var(--border); background: var(--surface); }
+.scratch-label { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); letter-spacing: 0.08em; padding: 6px 8px; border-bottom: var(--border-w) solid var(--border); }
+.scratch-body { flex: 1; min-height: 0; position: relative; }
+.scratch-body .cm-editor { position: absolute; inset: 0; }
+@media (max-width: 700px) {
+  .split { overflow-x: auto; }
+  .workspace-main, .scratch { flex: 0 0 100%; width: 100%; }
+}
+
+/* Szekció-kiemelés: a szessziófejléc virtuális sorként látszik */
+.cm-session-line { color: var(--accent) !important; font-weight: 600; border-top: var(--border-w) dashed var(--border); margin-top: 6px; }
+
+/* Keresés */
+.search { display: flex; flex-direction: column; min-height: 0; }
+.search .explorer-input { width: calc(100% - 16px); }
+.search-results { max-height: 40vh; overflow: auto; margin: 0 8px 8px; display: grid; gap: 2px; }
+.search-hit { display: grid; text-align: left; background: none; border: none; color: var(--text); font-family: var(--mono); font-size: 0.75rem; padding: 4px; cursor: pointer; border-radius: var(--radius); }
+.search-hit:hover { background: var(--bg); }
+.search-where { color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-text { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Konfig: billentyűk és időzítések */
+.keybind-list { display: grid; gap: 6px; }
+.keybind-row { display: flex; gap: 6px; align-items: center; }
+.keybind-row input { width: 52px; font-family: var(--mono); padding: 4px; background: var(--surface); color: var(--text); border: var(--border-w) solid var(--border); border-radius: var(--radius); }
+.keybind-row select { font-family: var(--mono); padding: 4px; background: var(--surface); color: var(--text); border: var(--border-w) solid var(--border); border-radius: var(--radius); }
+.config-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+.config-field { display: grid; gap: 4px; font-size: 0.8rem; color: var(--muted); }
+.config-field input { width: 120px; font-family: var(--mono); padding: 6px; background: var(--surface); color: var(--text); border: var(--border-w) solid var(--border); border-radius: var(--radius); }

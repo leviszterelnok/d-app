@@ -1,6 +1,20 @@
 import { api } from "../../core/api";
+import { applyKeybinds } from "../../core/dcommands";
 import { createEditor, EditorHandle } from "../../core/editor";
+import { ensureConfig, getConfig } from "../../core/config";
 import { registerView } from "../../core/registry";
+import {
+  atEmptyLastLine,
+  closeSession,
+  openSession,
+  sessionHeading,
+  sessionLines,
+  startNewSession,
+  touchSession,
+} from "../../core/sessions";
+import { headingTitles, removeQTasksNamed } from "../../core/tasks";
+import { mountScratch, ScratchPanel } from "./scratch";
+import { mountSearch } from "./search";
 
 /**
  * Munkaterület: fájlfa, tabok, szerkesztő.
@@ -33,16 +47,10 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string): 
   return node;
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
-function sessionStamp(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function withSessionStamp(content: string): string {
+/** Új szessziós fejléc a fájl végére, üres sor elválasztással. */
+function appendHeading(content: string, start: number): string {
   const base = content.trimEnd();
-  return `${base ? `${base}\n\n` : ""}## ${sessionStamp()}\n\n`;
+  return `${base ? `${base}\n\n` : ""}${sessionHeading(start)}\n\n`;
 }
 
 function labelFor(path: string, kind: TabKind): string {
@@ -65,9 +73,7 @@ function mountWorkspace(host: HTMLElement): () => void {
   addFile.textContent = "+ fájl";
   const addFolder = el("button", "tree-action");
   addFolder.textContent = "+ mappa";
-  const scratchBtn = el("button", "tree-action");
-  scratchBtn.textContent = "scratchpad";
-  head.append(title, addFile, addFolder, scratchBtn);
+  head.append(title, addFile, addFolder);
 
   const newName = el("input", "explorer-input");
   newName.hidden = true;
@@ -85,9 +91,21 @@ function mountWorkspace(host: HTMLElement): () => void {
   const main = el("section", "workspace-main");
   main.append(tabBar, toolbar, panes);
 
+  // A napló mellett a scratchpad: asztalin vékony oszlop, mobilon vízszintesen görgethető sáv.
+  const split = el("div", "split");
+  split.append(main);
   const layout = el("div", "workspace");
-  layout.append(explorer, main);
+  layout.append(explorer, split);
   host.append(layout);
+
+  const search = mountSearch((path) => void openTab(path, "file"));
+  explorer.insertBefore(search, tree);
+
+  let scratch: ScratchPanel | null = null;
+  void mountScratch().then((panel) => {
+    scratch = panel;
+    split.append(panel.el);
+  });
 
   // --- tabok ---
   function refreshToolbar(): void {
@@ -119,7 +137,10 @@ function mountWorkspace(host: HTMLElement): () => void {
       tab.saveTimer = null;
     }
     try {
-      await api.vaultWrite(tab.path, tab.editor.text());
+      const text = tab.editor.text();
+      await api.vaultWrite(tab.path, text);
+      // Szekció-cím egyezés esetén a megfelelő QTASK automatikusan törlődik.
+      removeQTasksNamed(headingTitles(text)).catch((error) => console.error(error));
       setNote(tab, "mentve");
     } catch (error) {
       setNote(tab, `mentési hiba: ${String(error)}`);
@@ -135,6 +156,22 @@ function mountWorkspace(host: HTMLElement): () => void {
     }, SAVE_DELAY_MS);
   }
 
+  // Hosszú szünet után az új szessziót a fájl végi, üres soron jelöljük (nem szöveg közepén).
+  let pendingSession = false;
+  function followSession(tab: Tab): void {
+    if (touchSession()) pendingSession = true;
+    if (!pendingSession) return;
+    const view = tab.editor.view;
+    if (!atEmptyLastLine(view)) return;
+    pendingSession = false;
+    queueMicrotask(() => {
+      const end = view.state.doc.length;
+      const heading = `${sessionHeading(Date.now())}\n\n`;
+      view.dispatch({ changes: { from: end, insert: heading }, selection: { anchor: end + heading.length } });
+      startNewSession();
+    });
+  }
+
   async function openTab(path: string, kind: TabKind): Promise<void> {
     const existing = tabs.find((t) => t.path === path);
     if (existing) {
@@ -143,7 +180,8 @@ function mountWorkspace(host: HTMLElement): () => void {
     }
 
     const original = (await api.vaultRead(path)) ?? "";
-    const initial = kind === "main" ? withSessionStamp(original) : original;
+    const session = kind === "main" ? openSession() : null;
+    const initial = session && !session.resumed ? appendHeading(original, session.start) : original;
 
     const pane = el("div", "pane");
     pane.hidden = true;
@@ -161,7 +199,15 @@ function mountWorkspace(host: HTMLElement): () => void {
       button.append(close);
     }
 
-    const editor = createEditor(pane, initial, () => queueSave(tab));
+    const editor = createEditor(
+      pane,
+      initial,
+      () => {
+        queueSave(tab);
+        if (kind === "main") followSession(tab);
+      },
+      [sessionLines],
+    );
     const tab: Tab = {
       path,
       kind,
@@ -318,7 +364,6 @@ function mountWorkspace(host: HTMLElement): () => void {
 
   addFile.addEventListener("click", () => askName("file"));
   addFolder.addEventListener("click", () => askName("folder"));
-  scratchBtn.addEventListener("click", () => void openTab(SCRATCH_PATH, "scratch"));
 
   // --- billentyűk: Alt+0 fő tab, Alt+1..9 tabok, Alt+c zárás ---
   function onKey(event: KeyboardEvent): void {
@@ -342,10 +387,14 @@ function mountWorkspace(host: HTMLElement): () => void {
     }
   }
   window.addEventListener("keydown", onKey);
+  const onHide = () => closeSession();
+  window.addEventListener("pagehide", onHide);
 
   // --- indulás ---
   void (async () => {
     try {
+      await ensureConfig();
+      applyKeybinds(getConfig().keybinds);
       await refreshTree();
       await openTab(MAIN_PATH, "main");
     } catch (error) {
@@ -355,10 +404,13 @@ function mountWorkspace(host: HTMLElement): () => void {
 
   return () => {
     window.removeEventListener("keydown", onKey);
+    window.removeEventListener("pagehide", onHide);
+    closeSession();
     for (const tab of tabs) {
       if (tab.saveTimer !== null) void save(tab);
       tab.editor.destroy();
     }
+    scratch?.destroy();
   };
 }
 
