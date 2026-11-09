@@ -70,3 +70,31 @@ html, body, #app {
 .theme-option[aria-pressed="true"] { border-color: var(--accent); }
 .theme-swatches { display: flex; gap: 4px; }
 .theme-swatches span { flex: 1; height: 18px; border-radius: 3px; border: 1px solid rgba(128, 128, 128, 0.4); }
+
+/* Bejelentkezés és PIN */
+.auth { min-height: 100%; display: grid; place-items: center; padding: 24px; }
+.auth-card { width: min(360px, 100%); display: grid; gap: 16px; }
+.auth-card h1 { margin: 0; font-family: var(--mono); font-size: 2rem; letter-spacing: 0.05em; }
+.auth-note { margin: 0; color: var(--muted); font-size: 0.9rem; min-height: 1.2em; overflow-wrap: anywhere; }
+.auth-input {
+  font-family: var(--mono);
+  font-size: 1.4rem;
+  letter-spacing: 0.3em;
+  text-align: center;
+  padding: 12px;
+  background: var(--surface);
+  color: var(--text);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius);
+}
+.auth-button {
+  font-family: var(--mono);
+  padding: 12px;
+  background: var(--surface);
+  color: var(--text);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.auth-button:disabled { opacity: 0.5; cursor: default; }
+.settings-account { display: flex; gap: 8px; margin-top: 16px; }

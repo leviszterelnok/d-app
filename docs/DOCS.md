@@ -70,9 +70,9 @@ Egyszeri `-s`/`-k` kapcsolóval a mentett kulcs felülírható. A kulcsok fordí
 | Szerkesztő (CodeMirror + vim) | alap kész, vim-mód alapbeállítással |
 | Stílusok / Beállítások | 6 téma (Alap világos/sötét, Grafit, Óceán, Pixel, Freetime), választás mentve. A Pixel fontjai még nincsenek becsatolva (fallback). |
 | Pixel-szerkesztő (atlas) | **nincs**, később tervezzük |
-| Google OAuth / bejelentkezés | **nincs** |
-| PIN és profilkép | **nincs** |
-| Drive szinkron és cache | **nincs** |
+| Google OAuth / bejelentkezés | kész (desktop: loopback + PKCE), a fiók a kulcstárban |
+| PIN | kész (PBKDF2, `D/D_profile/pin.json`), zárolás hibázás után. Profilkép **nincs** |
+| Drive vault (D-mappa olvasás/írás) | kész, csak a `D` mappán belül; szinkron és cache **nincs** |
 | Session-timestamp, fájlfa, scratchpad | **nincs** |
 | TODO / QTASK / csoportosítás (`dX` parancsok) | **nincs** |
 | Billentyűparancs-konfig (Drive-ban tárolt) | **nincs** |
@@ -80,11 +80,14 @@ Egyszeri `-s`/`-k` kapcsolóval a mentett kulcs felülírható. A kulcsok fordí
 
 ## 5. Ismert hiányosságok / nyitott kérdések
 
-- **Nem fordítva / nem tesztelve:** a váz a környezetben nincs lefordítva; `npm install` és `cargo` build a te gépeden még nem futott le. Első lépés: `./debug.sh -s … -k …`.
+- **Nem fordítva / nem tesztelve:** a váz a környezetben nincs lefordítva; `npm install` és `cargo` build a te gépeden még nem futott le. Első lépés: `./deploy debug -s … -k …`.
 - **Ikonok hiányoznak:** `src-tauri/icons/` még nincs. A logó (D stílusos fontban) után: `./deploy icons logo.png`.
 - **Android:** `tauri android init` még nem futott; a `./deploy build android` ezt elvégzi, ha kell.
 - **`-k` értelmezése:** feltételezésem: a "hosszú google oauth izé" az OAuth **kliens-azonosító** (client ID). Ha más, a `config.rs`-ben és a `deploy`-ban kell átnevezni.
 - **Windows cross-compile:** jelenleg csak Windows gépen. Ha Linuxról kell, cargo-xwin vagy hasonló kell.
+- **Bejelentkezés Linuxon:** secret service kell (gnome-keyring / KWallet), különben a fiók nem menthető. Build-függőség: `libdbus-1-dev`.
+- **Bejelentkezés Androidon:** még nincs (a loopback és a kulcstár másképp működik).
+- **PIN-zárolás:** a hibás próbálkozások számlálója memóriában van.
 - **Kulcstár:** a kulcsok sima JSON-ban, 600-as jogokkal állnak. Titkosítás később, ha kell.
 - **Vim-parancsok:** a `dX` (D-mód) parancsok és a csoportosítás még nincs; a CodeMirror vim-modul alapjai működnek.
 - **Mobil billentyűzet / gesztusok:** nincs megtervezve.
@@ -95,3 +98,4 @@ Egyszeri `-s`/`-k` kapcsolóval a mentett kulcs felülírható. A kulcsok fordí
 - **0.1.1** — `build.sh` / `debug.sh` helyett egységes `./deploy` CLI: kulcstár (`key set/show/clear`), `setup`, `build`, `debug`, `dev`, `run`, `icons`, `clean`.
 - **0.1.2** — téma-rendszer (`core/themes.ts`): 5 stílus, Beállítások nézetben választható, localStorage-ban mentve. A Pixel téma fontjai (Silkscreen, VT323) még nincsenek a repóban.
 - **0.1.3** — új téma: „Freetime” (fekete alap, monospace címkék, halvány olajzöld, sötét bemenetek).
+- **0.2.0** — Google bejelentkezés (loopback + PKCE, `drive.file` scope), refresh token a kulcstárban, PIN (PBKDF2, Drive-on), kijelentkezés és zárolás a Beállításokban, D-mappára korlátozott Drive-elérés (`vault_read` / `vault_write`).

@@ -1,5 +1,6 @@
 import { applyTheme, getActiveThemeId, getThemes, Theme } from "../../core/themes";
 import { registerView } from "../../core/registry";
+import { api } from "../../core/api";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -35,7 +36,19 @@ registerView({
     const heading = el("h2");
     heading.textContent = "Stílus";
     const list = el("div", "theme-list");
-    section.append(heading, list);
+    const account = el("div", "settings-account");
+    const lock = el("button", "auth-button");
+    lock.textContent = "Zárolás";
+    lock.addEventListener("click", () => location.reload());
+    const logout = el("button", "auth-button");
+    logout.textContent = "Kijelentkezés";
+    logout.addEventListener("click", async () => {
+      await api.authLogout();
+      location.reload();
+    });
+    account.append(lock, logout);
+
+    section.append(heading, list, account);
     host.append(section);
 
     const render = () => {
