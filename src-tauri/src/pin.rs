@@ -52,6 +52,13 @@ pub async fn set(state: &AppState, pin: &str) -> Result<(), String> {
     drive::write(state, PROFILE, PIN_FILE, &raw).await
 }
 
+/// PIN törlése (Google-bejelentkezés után), hogy új PIN álljon be. A bejelentkezés a feltétel.
+pub async fn reset(state: &AppState) -> Result<(), String> {
+    drive::delete(state, PROFILE, PIN_FILE).await?;
+    state.pin_guard.lock().map_err(err)?.reset();
+    Ok(())
+}
+
 pub async fn verify(state: &AppState, pin: &str) -> Result<bool, String> {
     state.pin_guard.lock().map_err(err)?.check()?;
 

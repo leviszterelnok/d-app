@@ -1,5 +1,6 @@
 //! Tauri-parancsok a frontendnek: bejelentkezés, PIN, profilkép, konfig, D-mappás fájlelérés.
 
+use crate::account_store;
 use crate::auth::{self, StoredAccount};
 use crate::drive::{self, Entry, VAULT};
 use crate::pin;
@@ -22,8 +23,13 @@ pub struct PinStatus {
 }
 
 #[tauri::command]
-pub fn auth_status(state: State<'_, AppState>) -> AuthStatus {
-    match state.account_snapshot() {
+pub fn auth_status(state: State<'_, AppState>) -> Result<AuthStatus, String> {
+    if state.account_snapshot().is_none() {
+        if let Some(account) = account_store::load_account() {
+            state.set_account(account)?;
+        }
+    }
+    Ok(match state.account_snapshot() {
         Some(account) => AuthStatus {
             signed_in: true,
             email: account.email,
@@ -32,7 +38,7 @@ pub fn auth_status(state: State<'_, AppState>) -> AuthStatus {
             signed_in: false,
             email: None,
         },
-    }
+    })
 }
 
 #[tauri::command]
@@ -46,10 +52,12 @@ pub async fn auth_login(state: State<'_, AppState>) -> Result<AuthStatus, String
         .await
         .unwrap_or_default();
     // Nincs helyi mentés: a bejelentkezés az app megnyitásakor, a PIN a telefon zárolása.
-    state.set_account(StoredAccount {
+    let account = StoredAccount {
         refresh_token,
         email: profile.email.clone(),
-    })?;
+    };
+    account_store::save_account(&account)?;
+    state.set_account(account)?;
     state.set_session(&tokens.access_token, tokens.expires_in).await;
     Ok(AuthStatus {
         signed_in: true,
@@ -57,9 +65,10 @@ pub async fn auth_login(state: State<'_, AppState>) -> Result<AuthStatus, String
     })
 }
 
-/// Kijelentkezés: a munkamenet és a fiók a memóriából törlődik.
+/// Kijelentkezés: a mentett fiók és a munkamenet törlődik.
 #[tauri::command]
 pub async fn auth_logout(state: State<'_, AppState>) -> Result<(), String> {
+    account_store::delete_account();
     state.clear_account()?;
     state.clear_session().await;
     Ok(())
@@ -75,6 +84,15 @@ pub async fn pin_status(state: State<'_, AppState>) -> Result<PinStatus, String>
 #[tauri::command]
 pub async fn pin_set(state: State<'_, AppState>, pin: String) -> Result<(), String> {
     pin::set(&state, &pin).await
+}
+
+/// PIN újraállítása: csak bejelentkezett fiókkal engedett.
+#[tauri::command]
+pub async fn pin_reset(state: State<'_, AppState>) -> Result<(), String> {
+    if state.account_snapshot().is_none() {
+        return Err("előbb jelentkezz be a Google-fiókoddal".to_string());
+    }
+    pin::reset(&state).await
 }
 
 #[tauri::command]

@@ -1,3 +1,4 @@
+mod account_store;
 mod api;
 mod auth;
 mod commands;
@@ -20,6 +21,7 @@ pub fn run() {
             api::pin_status,
             api::pin_set,
             api::pin_verify,
+            api::pin_reset,
             api::avatar_get,
             api::avatar_set,
             api::config_read,

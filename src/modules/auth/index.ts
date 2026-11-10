@@ -30,7 +30,9 @@ function frame(host: HTMLElement, children: HTMLElement[]): void {
   host.replaceChildren(page);
 }
 
+/** Új PIN: 4–6 számjegy. A már beállított PIN-t 4–12 számjeggyel is el kell fogadni. */
 const PIN_FORMAT = /^\d{4,6}$/;
+const PIN_VERIFY_FORMAT = /^\d{4,12}$/;
 const NEW_PIN_PROMPT = "Állíts be PIN-kódot (4–6 számjegy).";
 
 function showLogin(host: HTMLElement): Promise<void> {
@@ -76,18 +78,35 @@ function showPin(host: HTMLElement, exists: boolean, email: string | null): Prom
     input.type = "password";
     input.inputMode = "numeric";
     input.autocomplete = "off";
-    input.maxLength = 6;
+    input.maxLength = exists ? 12 : 6;
 
     const account = text("p", email ?? "", "auth-note");
     const prompt = text("p", exists ? "Add meg a PIN-kódodat." : NEW_PIN_PROMPT, "auth-note");
     const status = text("p", "", "auth-note");
     const submit = button(exists ? "Feloldás" : "Tovább");
+    // Csak hibás PIN után látszik: új PIN csak friss Google-bejelentkezéssel állítható be.
+    const renew = button("Új PIN beállítása (Google)");
+    renew.hidden = true;
+    renew.addEventListener("click", async () => {
+      renew.disabled = true;
+      status.textContent = "Böngészőben jelentkezz be újra a Google-fiókoddal…";
+      try {
+        await api.authLogin();
+        await api.pinReset();
+        await showPin(host, false, email);
+        resolve();
+      } catch (error) {
+        status.textContent = String(error);
+        renew.disabled = false;
+      }
+    });
     let firstEntry: string | null = null;
 
     const attempt = async () => {
       const pin = input.value;
-      if (!PIN_FORMAT.test(pin)) {
-        status.textContent = "A PIN 4–6 számjegy legyen.";
+      const format = exists ? PIN_VERIFY_FORMAT : PIN_FORMAT;
+      if (!format.test(pin)) {
+        status.textContent = exists ? "A PIN 4–12 számjegy." : "A PIN 4–6 számjegy legyen.";
         return;
       }
       submit.disabled = true;
@@ -98,6 +117,7 @@ function showPin(host: HTMLElement, exists: boolean, email: string | null): Prom
             return;
           }
           status.textContent = "Hibás PIN.";
+          renew.hidden = false;
         } else if (firstEntry === null) {
           firstEntry = pin;
           input.value = "";
@@ -124,7 +144,7 @@ function showPin(host: HTMLElement, exists: boolean, email: string | null): Prom
       if (event.key === "Enter") void attempt();
     });
 
-    frame(host, [avatar, text("h1", "D"), account, prompt, input, submit, status]);
+    frame(host, [avatar, text("h1", "D"), account, prompt, input, submit, renew, status]);
     input.focus();
   });
 }

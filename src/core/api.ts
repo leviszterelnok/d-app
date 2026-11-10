@@ -27,6 +27,7 @@ export const api = {
   pinStatus: () => invoke<PinStatus>("pin_status"),
   pinSet: (pin: string) => invoke<void>("pin_set", { pin }),
   pinVerify: (pin: string) => invoke<boolean>("pin_verify", { pin }),
+  pinReset: () => invoke<void>("pin_reset"),
 
   avatarGet: () => invoke<string | null>("avatar_get"),
   avatarSet: (dataUrl: string | null) => invoke<void>("avatar_set", { dataUrl }),
