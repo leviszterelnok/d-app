@@ -1,5 +1,5 @@
 import { api } from "../../core/api";
-import { JOURNAL_PATH, JOURNAL_SESSIONS_PATH, loadJournalSessions } from "./journal";
+import { composeJournal, JOURNAL_PATH, JOURNAL_SESSIONS_PATH, loadJournalSessions } from "./journal";
 
 /**
  * Keresés az összes jegyzetben (a D mappa .md fájljaiban, almappákkal együtt).
@@ -31,32 +31,22 @@ export async function searchVault(query: string): Promise<Hit[]> {
   await collectMarkdown("", files);
 
   const hits: Hit[] = [];
+  const addHits = (path: string, text: string) => {
+    const lines = text.split("\n");
+    for (let i = 0; i < lines.length && hits.length < MAX_HITS; i++) {
+      if (lines[i].toLowerCase().includes(needle)) hits.push({ path, line: i + 1, text: lines[i].trim() });
+    }
+  };
   for (const path of files) {
     const raw = await api.vaultRead(path);
-    if (raw === null) continue;
-    const lines = raw.split("\n");
-    for (let i = 0; i < lines.length && hits.length < MAX_HITS; i++) {
-      if (lines[i].toLowerCase().includes(needle)) {
-        hits.push({ path, line: i + 1, text: lines[i].trim() });
-      }
-      let journalLine = 1;
-      for (const session of await loadJournalSessions()) {
-        const lines = session.text.split("\n");
-        for (let i = 0; i < lines.length && hits.length < MAX_HITS; i++) {
-          if (lines[i].toLowerCase().includes(needle)) {
-            hits.push({ path: JOURNAL_PATH, line: journalLine + i, text: lines[i].trim() });
-          }
-        }
-        journalLine += lines.length + 3;
-        if (hits.length >= MAX_HITS) break;
-      }
-    }
+    if (raw !== null) addHits(path, raw);
     if (hits.length >= MAX_HITS) break;
   }
+  if (hits.length < MAX_HITS) addHits(JOURNAL_PATH, composeJournal(await loadJournalSessions()));
   return hits;
 }
 
-export function mountSearch(onOpen: (path: string) => void): HTMLElement {
+export function mountSearch(onOpen: (path: string, line: number) => void): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "search";
   const input = document.createElement("input");
@@ -109,7 +99,7 @@ export function mountSearch(onOpen: (path: string) => void): HTMLElement {
         text.className = "search-text";
         text.textContent = hit.text;
         item.append(where, text);
-        item.addEventListener("click", () => onOpen(hit.path));
+        item.addEventListener("click", () => onOpen(hit.path, hit.line));
         results.append(item);
       }
     } catch (error) {

@@ -42,11 +42,12 @@ import {
 import { mountSearch } from "./search";
 import {
   composeJournal,
+  cacheJournalSnapshot,
   createSessionPath,
   JOURNAL_PATH,
   loadJournalSessions,
   persistJournal,
-  saveJournalSession,
+  syncCachedJournal,
 } from "./journal";
 import { getCM, Vim } from "@replit/codemirror-vim";
 import { EditorView } from "@codemirror/view";
@@ -370,10 +371,15 @@ function mountWorkspace(host: HTMLElement, initialSurface: "home" | "define" = "
     if (deletions?.size === 0) pendingDefinitionDeletes.delete(path);
   }
 
-  const search = mountSearch((path) => {
+  const search = mountSearch((path, line) => {
     void openTab(path, path === MAIN_PATH ? "main" : "file").then((tab) => {
       explorer.hidden = true;
       layout.classList.add("no-explorer");
+      const targetLine = tab.editor.view.state.doc.line(Math.max(1, Math.min(line, tab.editor.view.state.doc.lines)));
+      tab.editor.view.dispatch({
+        selection: { anchor: targetLine.from, head: targetLine.to },
+        effects: EditorView.scrollIntoView(targetLine.from, { y: "center" }),
+      });
       tab.editor.view.focus();
     }).catch((error) => {
       statusLabel.textContent = `fájl megnyitási hiba: ${String(error)}`;
@@ -583,9 +589,11 @@ function mountWorkspace(host: HTMLElement, initialSurface: "home" | "define" = "
       if (tab.kind === "main") {
         removeQTasksNamed(headingTitles(tab.editor.text())).catch((error) => console.error(error));
       }
-      if (!pendingWorkspaceSaves.has(tab.path)) setNote(tab, "mentve");
+      if (!pendingWorkspaceSaves.has(tab.path)) setNote(tab, tab.kind === "main" ? "szinkronizálva" : "mentve");
     } catch (error) {
-      setNote(tab, `mentési hiba: ${String(error)}`);
+      setNote(tab, tab.kind === "main"
+        ? `helyben mentve · felhőszinkron vár: ${String(error)}`
+        : `mentési hiba: ${String(error)}`);
     }
   }
 
@@ -619,7 +627,13 @@ function mountWorkspace(host: HTMLElement, initialSurface: "home" | "define" = "
       markers: sessionMarkersByPath.get(tab.path) ?? [],
     });
     setPendingUpload(tab.path, true);
-    setNote(tab, "…");
+    setNote(tab, tab.kind === "main" ? "helyben mentés…" : "…");
+    if (tab.kind === "main") {
+      const pending = pendingWorkspaceSaves.get(tab.path)!;
+      void cacheJournalSnapshot(pending.text, pending.markers).then(() => {
+        if (pendingWorkspaceSaves.get(tab.path)?.revision === pending.revision) setNote(tab, "helyben mentve · szinkronizálás…");
+      }).catch((error) => setNote(tab, `helyi cache hiba: ${String(error)}`));
+    }
     tab.saveTimer = window.setTimeout(() => {
       tab.saveTimer = null;
       void save(tab);
@@ -637,11 +651,9 @@ function mountWorkspace(host: HTMLElement, initialSurface: "home" | "define" = "
     queueMicrotask(() => {
       const now = Date.now();
       const path = createSessionPath(now);
-      void withLoading(() => saveJournalSession(path, "")).then(() => {
-        addSessionMarker(view, now, path);
-        startNewSession(tab.path, now);
-        queueSave(tab);
-      }).catch((error) => setNote(tab, `új munkamenet mentési hiba: ${String(error)}`));
+      addSessionMarker(view, now, path);
+      startNewSession(tab.path, now);
+      queueSave(tab);
     });
   }
 
@@ -714,7 +726,6 @@ function mountWorkspace(host: HTMLElement, initialSurface: "home" | "define" = "
     const session = kind === "main" ? openSession(path) : null;
     if (kind === "main" && session && (!session.resumed || journalSessions.length === 0)) {
       const sessionPath = createSessionPath(session.start);
-      await withLoading(() => saveJournalSession(sessionPath, ""));
       journalSessions.push({ path: sessionPath, startedAt: session.start, text: "" });
     }
     const original = kind === "main" ? composeJournal(journalSessions) : stored ?? "";
@@ -1393,12 +1404,14 @@ function mountWorkspace(host: HTMLElement, initialSurface: "home" | "define" = "
   const onHide = () => {
     for (const tab of tabs) {
       if (tab.kind === "main") closeSession(tab.path);
+      if (tab.saveTimer !== null) void save(tab);
       if (pendingDefinitionWrites.has(tab.path) || pendingDefinitionDeletes.has(tab.path)) {
         void flushDefinitionChanges(tab.path).catch((error) => console.error("definíció mentési hiba", error));
       }
     }
   };
   const retryPendingSaves = () => {
+    void syncCachedJournal().catch((error) => console.error("helyi naplócache szinkronizálása sikertelen", error));
     for (const path of pendingWorkspaceSaves.keys()) {
       setPendingUpload(path, true);
       void flushPendingWorkspaceSave(path).catch((error) => console.error("feltöltés újrapróbálása sikertelen", error));
