@@ -1,4 +1,5 @@
 import { api } from "../../core/api";
+import { EditorView } from "@codemirror/view";
 import { createEditor } from "../../core/editor";
 
 /**
@@ -40,7 +41,7 @@ export async function mountScratch(): Promise<ScratchPanel> {
   const editor = createEditor(body, initial, () => {
     if (timer !== null) window.clearTimeout(timer);
     timer = window.setTimeout(() => void save(), SAVE_DELAY_MS);
-  }, [], true);
+  }, [EditorView.lineWrapping], true);
 
   return {
     el,

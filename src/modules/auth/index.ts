@@ -1,8 +1,9 @@
 import { api } from "../../core/api";
+import { requestLock } from "../../core/events";
 
 /**
- * Indítási kapu: főjelszó (első indításkor beállítás, utána feloldás), Google-bejelentkezés,
- * majd PIN (létrehozás vagy ellenőrzés). A Promise csak akkor oldódik meg, ha az app használható.
+ * Indítási kapu: Google-bejelentkezés, majd 4–6 számjegyű PIN (első alkalommal beállítás).
+ * A Promise csak akkor oldódik meg, ha az app használható.
  */
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string): HTMLElementTagNameMap[K] {
@@ -29,69 +30,8 @@ function frame(host: HTMLElement, children: HTMLElement[]): void {
   host.replaceChildren(page);
 }
 
-function secretField(placeholder: string): HTMLInputElement {
-  const input = el("input", "auth-input");
-  input.type = "password";
-  input.autocomplete = "off";
-  input.placeholder = placeholder;
-  return input;
-}
-
-const MIN_MASTER = 8;
-const PIN_FORMAT = /^\d{4,12}$/;
-const NEW_PIN_PROMPT = "Állíts be egy PIN-kódot (4–12 számjegy).";
-
-function showMaster(host: HTMLElement, mode: "setup" | "unlock"): Promise<void> {
-  return new Promise((resolve) => {
-    const first = secretField(mode === "setup" ? "főjelszó" : "főjelszó");
-    const second = secretField("megerősítés");
-    const status = text("p", "", "auth-note");
-    const submit = button(mode === "setup" ? "Mentés" : "Feloldás");
-
-    const attempt = async () => {
-      const master = first.value;
-      if (mode === "setup") {
-        if (master.length < MIN_MASTER) {
-          status.textContent = `A főjelszó legalább ${MIN_MASTER} karakter legyen.`;
-          return;
-        }
-        if (master !== second.value) {
-          status.textContent = "A két főjelszó nem egyezik.";
-          return;
-        }
-      }
-      submit.disabled = true;
-      try {
-        if (mode === "setup") await api.secretsSetup(master);
-        else await api.secretsUnlock(master);
-        resolve();
-      } catch (error) {
-        status.textContent = String(error);
-        submit.disabled = false;
-        first.value = "";
-        first.focus();
-      }
-    };
-
-    submit.addEventListener("click", () => void attempt());
-    first.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" && mode === "unlock") void attempt();
-    });
-    second.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") void attempt();
-    });
-
-    const intro =
-      mode === "setup"
-        ? "Első indítás: állíts be egy főjelszót. Ez titkosítja a Google-fiókodat ezen a gépen, és nincs elmentve."
-        : "Add meg a főjelszót a fiók feloldásához.";
-    const children = mode === "setup"
-      ? [text("h1", "D"), text("p", intro, "auth-note"), first, second, submit, status]
-      : [text("h1", "D"), text("p", intro, "auth-note"), first, submit, status];
-    frame(host, children);
-    first.focus();
-  });
-}
+const PIN_FORMAT = /^\d{4,6}$/;
+const NEW_PIN_PROMPT = "Állíts be PIN-kódot (4–6 számjegy).";
 
 function showLogin(host: HTMLElement): Promise<void> {
   return new Promise((resolve) => {
@@ -136,7 +76,7 @@ function showPin(host: HTMLElement, exists: boolean, email: string | null): Prom
     input.type = "password";
     input.inputMode = "numeric";
     input.autocomplete = "off";
-    input.maxLength = 12;
+    input.maxLength = 6;
 
     const account = text("p", email ?? "", "auth-note");
     const prompt = text("p", exists ? "Add meg a PIN-kódodat." : NEW_PIN_PROMPT, "auth-note");
@@ -147,7 +87,7 @@ function showPin(host: HTMLElement, exists: boolean, email: string | null): Prom
     const attempt = async () => {
       const pin = input.value;
       if (!PIN_FORMAT.test(pin)) {
-        status.textContent = "A PIN 4–12 számjegy legyen.";
+        status.textContent = "A PIN 4–6 számjegy legyen.";
         return;
       }
       submit.disabled = true;
@@ -189,10 +129,8 @@ function showPin(host: HTMLElement, exists: boolean, email: string | null): Prom
   });
 }
 
+/** Sorrend: Google-bejelentkezés, utána PIN (létrehozás vagy feloldás). */
 export async function ensureSignedIn(host: HTMLElement): Promise<void> {
-  const secrets = await api.secretsStatus();
-  await showMaster(host, secrets.hasStore ? "unlock" : "setup");
-
   let status = await api.authStatus();
   if (!status.signedIn) {
     await showLogin(host);
@@ -206,11 +144,11 @@ export async function ensureSignedIn(host: HTMLElement): Promise<void> {
 /** Hiba esetén (pl. visszavont token) értelmes üzenet és kilépési lehetőség. */
 export function showFatal(host: HTMLElement, message: string): void {
   const retry = button("Újrapróbálás");
-  retry.addEventListener("click", () => location.reload());
+  retry.addEventListener("click", () => requestLock());
   const reset = button("Kijelentkezés");
   reset.addEventListener("click", async () => {
     await api.authLogout().catch(() => undefined);
-    location.reload();
+    requestLock();
   });
   frame(host, [text("h1", "D"), text("p", message, "auth-note"), retry, reset]);
 }

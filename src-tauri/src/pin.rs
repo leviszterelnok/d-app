@@ -20,10 +20,10 @@ struct PinRecord {
 }
 
 fn valid(pin: &str) -> Result<(), String> {
-    if (4..=12).contains(&pin.len()) && pin.bytes().all(|b| b.is_ascii_digit()) {
+    if (4..=6).contains(&pin.len()) && pin.bytes().all(|b| b.is_ascii_digit()) {
         Ok(())
     } else {
-        Err("a PIN 4–12 számjegy legyen".to_string())
+        Err("a PIN 4–6 számjegy legyen".to_string())
     }
 }
 

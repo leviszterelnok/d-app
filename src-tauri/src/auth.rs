@@ -1,5 +1,5 @@
 //! Google bejelentkezés: installed-app flow, loopback-visszahívás és PKCE.
-//! A tokenek eredménye a `secrets` modulba kerül, nem ide.
+//! A tokenek csak a memóriában élnek (nincs helyi titkosított mentés).
 
 use crate::config;
 use crate::state::err;

@@ -1,7 +1,6 @@
-//! Megosztott állapot: HTTP-kliens, munkamenet, zárolás-számlálók, a feloldott kulcs és fiók.
+//! Megosztott állapot: HTTP-kliens, munkamenet, PIN-zárolás, a bejelentkezett fiók (csak memóriában).
 
 use crate::auth::{self, StoredAccount};
-use crate::secrets::Key;
 use std::fmt::Display;
 use std::sync::Mutex as StdMutex;
 use std::time::{Duration, Instant};
@@ -55,8 +54,6 @@ pub struct AppState {
     pub http: reqwest::Client,
     pub session: Mutex<Session>,
     pub pin_guard: StdMutex<AttemptGuard>,
-    pub master_guard: StdMutex<AttemptGuard>,
-    pub key: StdMutex<Option<Key>>,
     pub account: StdMutex<Option<StoredAccount>>,
 }
 
@@ -70,8 +67,6 @@ impl AppState {
             http,
             session: Mutex::new(Session::default()),
             pin_guard: StdMutex::new(AttemptGuard::default()),
-            master_guard: StdMutex::new(AttemptGuard::default()),
-            key: StdMutex::new(None),
             account: StdMutex::new(None),
         }
     }
@@ -124,16 +119,4 @@ impl AppState {
         self.account.lock().ok()?.clone()
     }
 
-    pub fn set_key(&self, key: Option<Key>) -> Result<(), String> {
-        *self.key.lock().map_err(err)? = key;
-        Ok(())
-    }
-
-    pub fn current_key(&self) -> Result<Key, String> {
-        self.key
-            .lock()
-            .map_err(err)?
-            .clone()
-            .ok_or_else(|| "előbb add meg a főjelszót".to_string())
-    }
 }

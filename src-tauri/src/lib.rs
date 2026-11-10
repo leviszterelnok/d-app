@@ -5,7 +5,6 @@ mod config;
 mod drive;
 mod pin;
 mod profile;
-mod secrets;
 mod state;
 
 /// Az app belépési pontja (desktop és Android közös).
@@ -15,9 +14,6 @@ pub fn run() {
         .manage(state::AppState::new())
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
-            api::secrets_status,
-            api::secrets_setup,
-            api::secrets_unlock,
             api::auth_status,
             api::auth_login,
             api::auth_logout,

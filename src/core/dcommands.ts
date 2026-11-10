@@ -1,5 +1,6 @@
 import { Vim } from "@replit/codemirror-vim";
 import { DCommand } from "./config";
+import { requestLock } from "./events";
 import { addQTask, addTodo, removeQTasksNamed } from "./tasks";
 
 /**
@@ -48,7 +49,7 @@ function defineCommands(): void {
   if (defined) return;
   defined = true;
 
-  Vim.defineEx(EX_NAME.lock, EX_NAME.lock, () => location.reload());
+  Vim.defineEx(EX_NAME.lock, EX_NAME.lock, () => requestLock());
 
   Vim.defineEx(EX_NAME.qtask, EX_NAME.qtask, (cm: VimEditor) => {
     const { line, ch } = cm.getCursor();

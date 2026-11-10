@@ -5,10 +5,6 @@ import { invoke } from "@tauri-apps/api/core";
  * a frontend soha nem ad meg Drive-azonosítót, csak a D mappán belüli útvonalat.
  */
 
-export interface SecretsStatus {
-  hasStore: boolean;
-}
-
 export interface AuthStatus {
   signedIn: boolean;
   email: string | null;
@@ -24,10 +20,6 @@ export interface VaultEntry {
 }
 
 export const api = {
-  secretsStatus: () => invoke<SecretsStatus>("secrets_status"),
-  secretsSetup: (master: string) => invoke<void>("secrets_setup", { master }),
-  secretsUnlock: (master: string) => invoke<void>("secrets_unlock", { master }),
-
   authStatus: () => invoke<AuthStatus>("auth_status"),
   authLogin: () => invoke<AuthStatus>("auth_login"),
   authLogout: () => invoke<void>("auth_logout"),

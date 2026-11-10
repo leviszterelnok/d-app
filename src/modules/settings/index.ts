@@ -4,6 +4,7 @@ import { registerView } from "../../core/registry";
 import { applyTheme, getActiveThemeId, getThemes, Theme } from "../../core/themes";
 import { D_COMMANDS, DCommand, Config, getConfig, saveConfig } from "../../core/config";
 import { applyKeybinds } from "../../core/dcommands";
+import { requestLock } from "../../core/events";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -112,11 +113,11 @@ function avatarSection(): HTMLElement {
 function accountSection(): HTMLElement {
   const wrap = el("div", "settings-block");
   const lock = button("Zárolás");
-  lock.addEventListener("click", () => location.reload());
+  lock.addEventListener("click", () => requestLock());
   const logout = button("Kijelentkezés");
   logout.addEventListener("click", async () => {
     await api.authLogout();
-    location.reload();
+    requestLock();
   });
   const row = el("div", "settings-account");
   row.append(lock, logout);

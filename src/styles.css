@@ -1,5 +1,6 @@
 /* Minden érték a témából jön (src/core/themes.ts állítja a CSS-változókat). */
 :root {
+  color-scheme: light;
   --bg: #f4f4f5;
   --surface: #e6e6e8;
   --text: #1c1c1f;
@@ -13,6 +14,23 @@
 }
 
 * { box-sizing: border-box; }
+
+/* Alap űrlapelemek: a témák színeit kapják, nincs böngészőalapú keret vagy fehér mező */
+button, input, select, textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+}
+button { cursor: pointer; }
+button:disabled { opacity: 0.5; cursor: default; }
+input, textarea { min-width: 0; }
+select option { background: var(--surface); color: var(--text); }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.shell-nav button, .tab, .tree-item, .tree-del, .search-hit { background: none; border: none; }
 
 html, body, #app {
   height: 100%;
@@ -73,15 +91,15 @@ html, body, #app {
 
 /* Bejelentkezés és PIN */
 .auth { min-height: 100%; display: grid; place-items: center; padding: 24px; }
-.auth-card { width: min(360px, 100%); display: grid; gap: 16px; }
-.auth-card h1 { margin: 0; font-family: var(--mono); font-size: 2rem; letter-spacing: 0.05em; }
-.auth-note { margin: 0; color: var(--muted); font-size: 0.9rem; min-height: 1.2em; overflow-wrap: anywhere; }
+.auth-card { width: min(260px, 100%); display: grid; gap: 10px; }
+.auth-card h1 { margin: 0; font-family: var(--mono); font-size: 1.25rem; letter-spacing: 0.08em; }
+.auth-note { margin: 0; color: var(--muted); font-size: 0.8rem; line-height: 1.4; overflow-wrap: anywhere; }
 .auth-input {
   font-family: var(--mono);
-  font-size: 1.4rem;
-  letter-spacing: 0.3em;
+  font-size: 1.1rem;
+  letter-spacing: 0.25em;
   text-align: center;
-  padding: 12px;
+  padding: 8px;
   background: var(--surface);
   color: var(--text);
   border: var(--border-w) solid var(--border);
@@ -89,7 +107,8 @@ html, body, #app {
 }
 .auth-button {
   font-family: var(--mono);
-  padding: 12px;
+  font-size: 0.85rem;
+  padding: 8px;
   background: var(--surface);
   color: var(--text);
   border: var(--border-w) solid var(--border);
@@ -153,9 +172,19 @@ html, body, #app {
 .scratch-label { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); letter-spacing: 0.08em; padding: 6px 8px; border-bottom: var(--border-w) solid var(--border); }
 .scratch-body { flex: 1; min-height: 0; position: relative; }
 .scratch-body .cm-editor { position: absolute; inset: 0; }
+.scratch .cm-gutters { display: none !important; }
+.scratch .cm-content { padding: 8px 10px; }
+/* Telefon: a menü felül vízszintes sáv, a fájlfa korlátos magasságú, a napló és a scratchpad teljes szélességben, egymás mellett görgethető */
 @media (max-width: 700px) {
-  .split { overflow-x: auto; }
+  .shell { flex-direction: column; }
+  .shell-nav { flex-direction: row; justify-content: space-around; padding: 4px; }
+  .shell-nav button { padding: 6px 8px; text-align: center; }
+  .shell-content { flex-direction: column; }
+  .workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .explorer { max-height: 32vh; border-right: none; border-bottom: var(--border-w) solid var(--border); overflow: auto; }
+  .split { min-height: 0; }
   .workspace-main, .scratch { flex: 0 0 100%; width: 100%; }
+  .todo { padding: 16px; max-width: none; }
 }
 
 /* Szekció-kiemelés: a szessziófejléc virtuális sorként látszik */
