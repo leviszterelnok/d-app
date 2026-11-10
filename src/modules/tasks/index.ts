@@ -84,6 +84,11 @@ function mountTasks(host: HTMLElement): () => void {
   layout.append(categoriesPanel, center, filters);
 
   const status = el("p", "todo-status");
+  const undoDelete = el("button", "todo-icon-button");
+  undoDelete.type = "button";
+  undoDelete.textContent = "Visszavonás";
+  undoDelete.hidden = true;
+  undoDelete.setAttribute("aria-label", "Feladat törlésének visszavonása");
   const composer = el("dialog", "todo-dialog");
   const form = el("form", "todo-composer");
   form.method = "dialog";
@@ -121,7 +126,7 @@ function mountTasks(host: HTMLElement): () => void {
   actions.append(cancel, save);
   form.append(composerTitle, taskInput, categoryInput, prioritySelect, dueInput, actions);
   composer.append(form);
-  page.append(header, progress, layout, status, composer);
+  page.append(header, progress, layout, status, undoDelete, composer);
   host.append(page);
 
   let disposed = false;
@@ -133,6 +138,8 @@ function mountTasks(host: HTMLElement): () => void {
   let selectedPriority: TodoPriority | "all" = "all";
   let sortByPriority = true;
   let editingId: string | null = null;
+  let recentlyDeleted: TodoItem | null = null;
+  let undoTimer: number | null = null;
   let visibleRows: HTMLElement[] = [];
 
   const updateLoading = () => {
@@ -225,6 +232,39 @@ function mountTasks(host: HTMLElement): () => void {
     taskInput.select();
   }
 
+  function deleteTodo(item: TodoItem): void {
+    recentlyDeleted = item;
+    undoDelete.hidden = false;
+    undoDelete.textContent = `„${item.text.slice(0, 32)}” visszaállítása`;
+    if (undoTimer !== null) window.clearTimeout(undoTimer);
+    undoTimer = window.setTimeout(() => {
+      recentlyDeleted = null;
+      undoDelete.hidden = true;
+      undoTimer = null;
+    }, 8000);
+    todos = todos.filter((value) => value.id !== item.id);
+    render();
+    const finish = beginLoading();
+    mutateTodos((items) => items.filter((value) => value.id !== item.id))
+      .catch((error) => { report(error); void refresh(); })
+      .finally(finish);
+  }
+
+  undoDelete.addEventListener("click", () => {
+    const item = recentlyDeleted;
+    if (!item) return;
+    recentlyDeleted = null;
+    undoDelete.hidden = true;
+    if (undoTimer !== null) window.clearTimeout(undoTimer);
+    undoTimer = null;
+    todos = [...todos, item];
+    render();
+    const finish = beginLoading();
+    mutateTodos((items) => items.some((value) => value.id === item.id) ? items : [...items, item])
+      .catch((error) => { report(error); void refresh(); })
+      .finally(finish);
+  });
+
   function render(): void {
     renderCategories();
     statusList.replaceChildren(
@@ -279,14 +319,7 @@ function mountTasks(host: HTMLElement): () => void {
       remove.type = "button";
       remove.textContent = "Törlés";
       remove.setAttribute("aria-label", `Feladat törlése: ${item.text}`);
-      remove.addEventListener("click", () => {
-        todos = todos.filter((value) => value.id !== item.id);
-        render();
-        const finish = beginLoading();
-        mutateTodos((items) => items.filter((value) => value.id !== item.id))
-          .catch((error) => { report(error); void refresh(); })
-          .finally(finish);
-      });
+      remove.addEventListener("click", () => deleteTodo(item));
       row.append(task, priority, state, edit, remove);
       row.addEventListener("keydown", (event) => {
         if (event.target !== row) return;
@@ -315,12 +348,7 @@ function mountTasks(host: HTMLElement): () => void {
           void updateTodo(item.id, { status: item.status === "done" ? "active" : "done" });
         } else if (event.key === "Delete") {
           event.preventDefault();
-          todos = todos.filter((value) => value.id !== item.id);
-          render();
-          const finish = beginLoading();
-          mutateTodos((items) => items.filter((value) => value.id !== item.id))
-            .catch((error) => { report(error); void refresh(); })
-            .finally(finish);
+          deleteTodo(item);
         }
       });
       visibleRows.push(row);
@@ -407,18 +435,27 @@ function mountTasks(host: HTMLElement): () => void {
   const onChanged = () => void refresh(true);
   const onKey = (event: KeyboardEvent) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.target instanceof HTMLButtonElement && event.target.classList.contains("todo-filter")) {
-      const buttons = [...(event.target.parentElement?.querySelectorAll<HTMLButtonElement>(".todo-filter") ?? [])];
-      const index = buttons.indexOf(event.target);
-      if (event.key === "ArrowDown" || event.key === "ArrowRight") {
-        event.preventDefault();
-        buttons[Math.min(index + 1, buttons.length - 1)]?.focus();
-        return;
-      }
-      if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
-        event.preventDefault();
-        buttons[Math.max(index - 1, 0)]?.focus();
-        return;
+    if (event.target instanceof HTMLElement) {
+      const current = event.target.closest<HTMLButtonElement>(".todo-categories button, .todo-filters button");
+      const direction = ({ ArrowUp: "k", ArrowDown: "j", ArrowLeft: "h", ArrowRight: "l" } as Record<string, string>)[event.key]
+        ?? event.key.toLowerCase();
+      if (current && ["h", "j", "k", "l"].includes(direction)) {
+        const rect = current.getBoundingClientRect();
+        const buttons = [...layout.querySelectorAll<HTMLButtonElement>(".todo-categories button:not(:disabled), .todo-filters button:not(:disabled)")]
+          .filter((button) => !button.hidden && button.offsetWidth > 0 && button.offsetHeight > 0 && button !== current);
+        const ranked = buttons.map((button) => {
+          const next = button.getBoundingClientRect();
+          const dx = next.left + next.width / 2 - (rect.left + rect.width / 2);
+          const dy = next.top + next.height / 2 - (rect.top + rect.height / 2);
+          const primary = direction === "h" ? -dx : direction === "l" ? dx : direction === "j" ? dy : -dy;
+          const secondary = direction === "h" || direction === "l" ? Math.abs(dy) : Math.abs(dx);
+          return { button, primary, score: Math.abs(primary) + secondary * 2 };
+        }).filter((item) => item.primary > 0).sort((a, b) => a.score - b.score);
+        if (ranked[0]) {
+          event.preventDefault();
+          ranked[0].button.focus();
+          return;
+        }
       }
     }
     if (event.target instanceof HTMLInputElement
@@ -443,6 +480,7 @@ function mountTasks(host: HTMLElement): () => void {
     window.removeEventListener(TASK_CREATE_OPEN_EVENT, onTaskCreate);
     window.removeEventListener("d:tasks-changed", onChanged);
     page.removeEventListener("keydown", onKey);
+    if (undoTimer !== null) window.clearTimeout(undoTimer);
     if (composer.open) composer.close();
   };
 }

@@ -115,12 +115,22 @@ export function mountApp(host: HTMLElement): () => void {
     const buttons = [...nav.querySelectorAll<HTMLButtonElement>(".nav-item")];
     const current = buttons.findIndex((button) => button === document.activeElement);
     if (current < 0) return;
-    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
-      event.preventDefault();
-      buttons[(current + 1) % buttons.length]?.focus();
-    } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
-      event.preventDefault();
-      buttons[(current - 1 + buttons.length) % buttons.length]?.focus();
+    const direction = ({ ArrowUp: "k", ArrowDown: "j", ArrowLeft: "h", ArrowRight: "l" } as Record<string, string>)[event.key]
+      ?? event.key.toLowerCase();
+    if (["h", "j", "k", "l"].includes(direction)) {
+      const rect = buttons[current].getBoundingClientRect();
+      const ranked = buttons.filter((button, index) => index !== current).map((button) => {
+        const next = button.getBoundingClientRect();
+        const dx = next.left + next.width / 2 - (rect.left + rect.width / 2);
+        const dy = next.top + next.height / 2 - (rect.top + rect.height / 2);
+        const primary = direction === "h" ? -dx : direction === "l" ? dx : direction === "j" ? dy : -dy;
+        const secondary = direction === "h" || direction === "l" ? Math.abs(dy) : Math.abs(dx);
+        return { button, primary, score: Math.abs(primary) + secondary * 2 };
+      }).filter((entry) => entry.primary > 0).sort((a, b) => a.score - b.score);
+      if (ranked[0]) {
+        event.preventDefault();
+        ranked[0].button.focus();
+      }
     } else if (event.key === "Home") {
       event.preventDefault();
       buttons[0]?.focus();

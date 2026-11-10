@@ -114,7 +114,7 @@ Egyszeri `-s`/`-k` kapcsolóval a mentett kulcs felülírható. A kulcsok fordí
 Az állapot nem jelenti azt, hogy az app a teljes specifikáció szerint kész. A hiányzó részeket a függőségeik és a napi használatra gyakorolt hatásuk szerint ebben a sorrendben kell megvalósítani:
 
 1. **Define-adatok biztonságos kezelése:** meglévő tartomány újracsoportosítása, határainak gyors szerkesztése és teljes billentyűzetes workflow.
-2. **Editor és adatfolytonosság:** desktop vizuális/interakciós ellenőrzés; helyi cache, újraindítás utáni offline feltöltés és ütközéskezelés; keresési találatnál sorra ugrás.
+2. **Editor és adatfolytonosság:** desktop vizuális/interakciós ellenőrzés; helyi cache, újraindítás utáni offline feltöltés és ütközéskezelés.
 3. **Gyors jegyzet- és feladatfolyamatok:** QTASK gyors megtekintése és ideiglenes törlés-visszaállítása; három másodperces, naplóvégi lista; TODO-értesítések és finomított kategóriák; section mód és kilépés a cím törlésekor.
 4. **Fiókbeállítás és mobil:** teljes app-billentyűkötés Drive-szinkronja; egységes, kurzort megőrző beviteli párbeszédablakok; mobil gyorsválasztó, gesztusok, editor-elrendezés és lock.
 5. **Kiadás előtti ellenőrzés:** Tauri desktopban vizuális/interakciós ellenőrzés, Linux/Android/Windows build és `./deploy` útvonalak kipróbálása.
@@ -138,7 +138,8 @@ Az állapot nem jelenti azt, hogy az app a teljes specifikáció szerint kész. 
 - **Naplómentés:** a napló egy buffer, de munkamenetenként külön fájlba kerül. Sikertelen feltöltés hálózat visszatérésekor újrapróbálódik; alkalmazás-újraindítás utáni offline feltöltés még nincs.
 - **Scratchpad:** inline markerrel és mellette nyíló szerkesztővel működik; árva bejegyzések kezelése, törlés/visszaállítás és mobilos gyors megnyitás még nincs.
 - **QTASK-automatikus törlés:** kész, szekciócím egyezésnél (mentéskor és `Ds`-nél). A TODO-értesítések még nincsenek.
-- **Keresésből a sorra ugrás** még nincs: a találat csak a fájlt nyitja meg.
+- **Keresésből sorra ugrás** kész: a találat megnyitja a fájlt és kijelöli a sort; a napló sorszámai a szerkesztő tartalmához igazodnak.
+- **Feladat törlésének visszavonása** kész: a legutóbb törölt feladat 8 másodpercig visszaállítható.
 - **Szesszió-szabályok** értelmezése feltételezés: a 30 perc a gépelés nélküli idő, nem a nyitva töltött idő.
 - **Parancsok:** NORMAL módban `F2` után `l`/`q`/`t`/`s`/`p`; Visual kijelölésnél `F2` + `d`; a mód és Vim-parancsmező az editor alján közös státuszsávot használ.
 - **App-zárolás fókuszvesztésnél** még nincs.
@@ -161,3 +162,4 @@ Az állapot nem jelenti azt, hogy az app a teljes specifikáció szerint kész. 
 - **0.2.7** — Define-ben először a felső szintű csoportmappák látszanak, majd csoportválasztásra annak fájlfája; Alt+N és Alt+nyilak buffer-váltás, Alt+C az aktív nem-fő buffer bezárása.
 - **0.2.8** — Define-tartományok `cats/` alatti JSON-rekordként, Visual `D` `d`-vel létrehozva; névjelölés és változáskövetés a naplóban; QTASK kikerült a TODO nézetből; kategória átnevezés, Ctrl+W h/j/k/l és alkalmazásszintű API betöltési sáv.
 - **0.2.9** — Egyetlen rögzített, `Alt+0`-val elérhető naplóbuffer; a régi napló munkamenetekre migrálódik; munkamenetenként külön fájlba ment. A feladatok státusz/prioritás szerinti szűrése és billentyűzetes létrehozása.
+- **0.2.10** — Jegyzetkeresési találat megnyitáskor a megfelelő sorra ugrik; a napló keresés közben egyszer dolgozódik fel, a találatok sorszáma igazodik a szerkesztőhöz, billentyűzettel is bejárhatók. A legutóbb törölt feladat 8 másodpercig visszaállítható.

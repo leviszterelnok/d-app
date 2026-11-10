@@ -1282,6 +1282,32 @@ function mountWorkspace(host: HTMLElement, initialSurface: "home" | "define" = "
     const insideEditor = active?.editor.view.contentDOM.contains(target as Node) ?? false;
     const insideInput = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
       || target instanceof HTMLSelectElement;
+    if (!insideInput && !insideEditor && !event.altKey && !event.ctrlKey && !event.metaKey
+      && target instanceof HTMLElement) {
+      const focusedSidebarItem = target.closest<HTMLElement>(".group-nav-item, .tree-item, .tree-action");
+      if (focusedSidebarItem && explorer.contains(focusedSidebarItem)) {
+        const direction = ({ ArrowUp: "k", ArrowDown: "j", ArrowLeft: "h", ArrowRight: "l" } as Record<string, string>)[event.key]
+          ?? event.key.toLowerCase();
+        if (["h", "j", "k", "l"].includes(direction)) {
+          const current = focusedSidebarItem.getBoundingClientRect();
+          const candidates = [...explorer.querySelectorAll<HTMLElement>("button:not(:disabled)")]
+            .filter((element) => !element.hidden && element.offsetWidth > 0 && element.offsetHeight > 0 && element !== focusedSidebarItem);
+          const ranked = candidates.map((element) => {
+            const rect = element.getBoundingClientRect();
+            const dx = rect.left + rect.width / 2 - (current.left + current.width / 2);
+            const dy = rect.top + rect.height / 2 - (current.top + current.height / 2);
+            const primary = direction === "h" ? -dx : direction === "l" ? dx : direction === "j" ? dy : -dy;
+            const secondary = direction === "h" || direction === "l" ? Math.abs(dy) : Math.abs(dx);
+            return { element, primary, score: Math.abs(primary) + secondary * 2 };
+          }).filter((entry) => entry.primary > 0).sort((a, b) => a.score - b.score);
+          if (ranked[0]) {
+            event.preventDefault();
+            ranked[0].element.focus();
+            return;
+          }
+        }
+      }
+    }
     if (isDefineView && !insideInput && !insideEditor && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const focusedItem = target instanceof HTMLElement ? target.closest<HTMLElement>(".group-nav-item, .tree-item") : null;
       const inGroups = focusedItem?.classList.contains("group-nav-item") ?? false;

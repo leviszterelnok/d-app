@@ -214,6 +214,11 @@ export function composeJournal(sessions: JournalSession[]): string {
     .join("\n\n");
 }
 
+/** Napló tartalma a keresőhöz, az editorban látható sorszámokkal. */
+export function composeJournalContent(sessions: JournalSession[]): string {
+  return sessions.length ? `\n${sessions.map((session) => session.text).join("\n\n\n")}` : "";
+}
+
 export function createSessionPath(startedAt: number): string {
   return `${JOURNAL_SESSIONS_PATH}/${sessionFileName(startedAt)}`;
 }

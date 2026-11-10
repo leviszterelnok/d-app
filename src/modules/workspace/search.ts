@@ -1,5 +1,5 @@
 import { api } from "../../core/api";
-import { composeJournal, JOURNAL_PATH, JOURNAL_SESSIONS_PATH, loadJournalSessions } from "./journal";
+import { composeJournalContent, JOURNAL_PATH, JOURNAL_SESSIONS_PATH, loadJournalSessions } from "./journal";
 
 /**
  * Keresés az összes jegyzetben (a D mappa .md fájljaiban, almappákkal együtt).
@@ -42,7 +42,7 @@ export async function searchVault(query: string): Promise<Hit[]> {
     if (raw !== null) addHits(path, raw);
     if (hits.length >= MAX_HITS) break;
   }
-  if (hits.length < MAX_HITS) addHits(JOURNAL_PATH, composeJournal(await loadJournalSessions()));
+  if (hits.length < MAX_HITS) addHits(JOURNAL_PATH, composeJournalContent(await loadJournalSessions()));
   return hits;
 }
 
@@ -82,6 +82,12 @@ export function mountSearch(onOpen: (path: string, line: number) => void): HTMLE
         none.className = "tree-empty";
         none.textContent = "nincs találat";
         results.append(none);
+      }
+      if (hits.length > 0) {
+        const count = document.createElement("p");
+        count.className = "tree-empty";
+        count.textContent = `${hits.length}${hits.length === MAX_HITS ? "+" : ""} találat · ↓ majd Enter a megnyitáshoz`;
+        results.append(count);
       }
       for (const hit of hits) {
         const item = document.createElement("button");
@@ -124,6 +130,28 @@ export function mountSearch(onOpen: (path: string, line: number) => void): HTMLE
     if (event.key === "Escape") {
       run++;
       progress.hidden = true;
+      input.value = "";
+      results.replaceChildren();
+    } else if (event.key === "ArrowDown") {
+      const first = results.querySelector<HTMLButtonElement>(".search-hit");
+      if (first) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+  });
+  results.addEventListener("keydown", (event) => {
+    if (!(event.target instanceof HTMLButtonElement) || !event.target.classList.contains("search-hit")) return;
+    const items = [...results.querySelectorAll<HTMLButtonElement>(".search-hit")];
+    const index = items.indexOf(event.target);
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const next = index + (event.key === "ArrowDown" ? 1 : -1);
+      if (next < 0) input.focus();
+      else items[Math.min(next, items.length - 1)]?.focus();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      input.focus();
       input.value = "";
       results.replaceChildren();
     }
