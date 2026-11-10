@@ -23,3 +23,6 @@ bin/
 .env
 .env.*
 !.env.example
+
+# Ügynökök helyi klónjai (mindenki a saját mappájában dolgozik)
+.agents/
