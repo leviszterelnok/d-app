@@ -5,7 +5,7 @@ use crate::auth::{self, StoredAccount};
 use crate::drive::{self, Entry, VAULT};
 use crate::pin;
 use crate::profile;
-use crate::state::{err, AppState};
+use crate::state::AppState;
 use serde::Serialize;
 use tauri::State;
 
@@ -14,12 +14,6 @@ use tauri::State;
 pub struct AuthStatus {
     pub signed_in: bool,
     pub email: Option<String>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PinStatus {
-    pub exists: bool,
 }
 
 #[tauri::command]
@@ -58,7 +52,9 @@ pub async fn auth_login(state: State<'_, AppState>) -> Result<AuthStatus, String
     };
     account_store::save_account(&account)?;
     state.set_account(account)?;
-    state.set_session(&tokens.access_token, tokens.expires_in).await;
+    state
+        .set_session(&tokens.access_token, tokens.expires_in)
+        .await;
     Ok(AuthStatus {
         signed_in: true,
         email: profile.email,
@@ -75,24 +71,13 @@ pub async fn auth_logout(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn pin_status(state: State<'_, AppState>) -> Result<PinStatus, String> {
-    Ok(PinStatus {
-        exists: pin::status(&state).await?,
-    })
+pub async fn pin_status(state: State<'_, AppState>) -> Result<pin::PinStatus, String> {
+    Ok(pin::status(&state).await?)
 }
 
 #[tauri::command]
 pub async fn pin_set(state: State<'_, AppState>, pin: String) -> Result<(), String> {
     pin::set(&state, &pin).await
-}
-
-/// PIN újraállítása: csak bejelentkezett fiókkal engedett.
-#[tauri::command]
-pub async fn pin_reset(state: State<'_, AppState>) -> Result<(), String> {
-    if state.account_snapshot().is_none() {
-        return Err("előbb jelentkezz be a Google-fiókoddal".to_string());
-    }
-    pin::reset(&state).await
 }
 
 #[tauri::command]
@@ -106,7 +91,10 @@ pub async fn avatar_get(state: State<'_, AppState>) -> Result<Option<String>, St
 }
 
 #[tauri::command]
-pub async fn avatar_set(state: State<'_, AppState>, data_url: Option<String>) -> Result<(), String> {
+pub async fn avatar_set(
+    state: State<'_, AppState>,
+    data_url: Option<String>,
+) -> Result<(), String> {
     profile::set(&state, data_url).await
 }
 
@@ -126,7 +114,10 @@ pub async fn config_write(state: State<'_, AppState>, content: String) -> Result
 }
 
 #[tauri::command]
-pub async fn vault_read(state: State<'_, AppState>, path: String) -> Result<Option<String>, String> {
+pub async fn vault_read(
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<Option<String>, String> {
     drive::read(&state, VAULT, &path).await
 }
 
@@ -147,4 +138,13 @@ pub async fn vault_mkdir(state: State<'_, AppState>, path: String) -> Result<(),
 #[tauri::command]
 pub async fn vault_delete(state: State<'_, AppState>, path: String) -> Result<(), String> {
     drive::delete(&state, VAULT, &path).await
+}
+
+#[tauri::command]
+pub async fn vault_rename(
+    state: State<'_, AppState>,
+    path: String,
+    new_name: String,
+) -> Result<(), String> {
+    drive::rename(&state, VAULT, &path, &new_name).await
 }

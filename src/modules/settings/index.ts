@@ -149,9 +149,9 @@ function configSection(): HTMLElement {
     const row = el("div", "keybind-row");
     const keyInput = el("input");
     keyInput.value = key;
-    keyInput.maxLength = 2;
+    keyInput.maxLength = 3;
     keyInput.dataset.role = "key";
-    keyInput.placeholder = "dx";
+    keyInput.placeholder = "";
     const select = el("select");
     for (const option of D_COMMANDS) {
       const opt = el("option");
@@ -170,7 +170,7 @@ function configSection(): HTMLElement {
   for (const [key, command] of Object.entries(current.keybinds)) addRow(key, command);
 
   const add = button("+ billentyű");
-  add.addEventListener("click", () => addRow("d", D_COMMANDS[0]));
+  add.addEventListener("click", () => addRow("F2l", D_COMMANDS[0]));
 
   const session = el("div", "config-row");
   session.append(
@@ -182,10 +182,10 @@ function configSection(): HTMLElement {
   save.addEventListener("click", async () => {
     const binds: Record<string, DCommand> = {};
     for (const row of list.querySelectorAll<HTMLElement>(".keybind-row")) {
-      const key = row.querySelector<HTMLInputElement>("input")?.value.trim().toLowerCase() ?? "";
+      const key = row.querySelector<HTMLInputElement>("input")?.value.trim() ?? "";
       const command = row.querySelector("select")?.value as DCommand | undefined;
-      if (!/^d[a-z]$/.test(key) || !command) {
-        status.textContent = `érvénytelen billentyű: "${key}" (dx alakú legyen)`;
+      if (!/^F2[a-z]$/i.test(key) || !command) {
+        status.textContent = `érvénytelen billentyű: "${key}" (F2 után egy betű legyen)`;
         return;
       }
       binds[key] = command;

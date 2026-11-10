@@ -21,7 +21,6 @@ pub fn run() {
             api::pin_status,
             api::pin_set,
             api::pin_verify,
-            api::pin_reset,
             api::avatar_get,
             api::avatar_set,
             api::config_read,
@@ -31,6 +30,7 @@ pub fn run() {
             api::vault_write,
             api::vault_mkdir,
             api::vault_delete,
+            api::vault_rename,
         ])
         .run(tauri::generate_context!())
         .expect("a D indítása sikertelen");

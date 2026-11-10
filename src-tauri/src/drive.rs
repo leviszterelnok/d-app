@@ -261,6 +261,19 @@ impl<'a> Drive<'a> {
             .map_err(err)?;
         Ok(())
     }
+
+    async fn rename(&self, id: &str, name: &str) -> Result<(), String> {
+        self.http
+            .patch(format!("{API}/files/{id}"))
+            .bearer_auth(&self.token)
+            .json(&json!({ "name": name }))
+            .send()
+            .await
+            .map_err(err)?
+            .error_for_status()
+            .map_err(err)?;
+        Ok(())
+    }
 }
 
 /// Fájl olvasása a `top` gyökéren belül. `None`, ha nincs ilyen fájl.
@@ -328,4 +341,18 @@ pub async fn delete(state: &AppState, top: &str, path: &str) -> Result<(), Strin
         drive.remove(&id).await?;
     }
     Ok(())
+}
+
+pub async fn rename(state: &AppState, top: &str, path: &str, new_name: &str) -> Result<(), String> {
+    check_segment(new_name)?;
+    let (dirs, name) = split_file(path)?;
+    let drive = Drive::new(state).await?;
+    let Some(parent) = drive.walk(top, &dirs, false).await? else {
+        return Err("a fájl vagy mappa nem található".to_string());
+    };
+    let id = drive
+        .find(name, &parent, Kind::Folder)
+        .await?
+        .ok_or_else(|| "a fájl vagy mappa nem található".to_string())?;
+    drive.rename(&id, new_name).await
 }

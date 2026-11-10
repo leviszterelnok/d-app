@@ -22,9 +22,10 @@ function button(label: string): HTMLButtonElement {
   return text("button", label, "auth-button");
 }
 
-function frame(host: HTMLElement, children: HTMLElement[]): void {
+function frame(host: HTMLElement, children: HTMLElement[], step: "google" | "pin"): void {
   const page = el("div", "auth");
   const card = el("div", "auth-card");
+  card.dataset.step = step;
   card.append(...children);
   page.append(card);
   host.replaceChildren(page);
@@ -32,13 +33,14 @@ function frame(host: HTMLElement, children: HTMLElement[]): void {
 
 /** Új PIN: 4–6 számjegy. A már beállított PIN-t 4–12 számjeggyel is el kell fogadni. */
 const PIN_FORMAT = /^\d{4,6}$/;
-const PIN_VERIFY_FORMAT = /^\d{4,12}$/;
 const NEW_PIN_PROMPT = "Állíts be PIN-kódot (4–6 számjegy).";
 
-function showLogin(host: HTMLElement): Promise<void> {
+function showLogin(host: HTMLElement, googleConfigured: boolean): Promise<void> {
   return new Promise((resolve) => {
     const status = text("p", "", "auth-note");
-    const login = button("Bejelentkezés Google-fiókkal");
+    const login = button("Folytatás Google-lel");
+    login.classList.add("auth-primary");
+    login.disabled = !googleConfigured;
     login.addEventListener("click", async () => {
       login.disabled = true;
       status.textContent = "Böngészőben folytasd a bejelentkezést…";
@@ -50,12 +52,21 @@ function showLogin(host: HTMLElement): Promise<void> {
         login.disabled = false;
       }
     });
+    const setup = googleConfigured
+      ? text("p", "A folytatáshoz a Google bejelentkezési oldalán engedélyezd a hozzáférést.", "auth-note")
+      : text(
+          "p",
+          "Ehhez a buildhez még nincs Google OAuth-kulcs beállítva. Mentsd el a kulcsokat a ./deploy key set paranccsal, majd készíts új buildet.",
+          "auth-note auth-warning",
+        );
     frame(host, [
-      text("h1", "D"),
-      text("p", "Jelentkezz be a Google-fiókoddal. Az adatok a saját Drive-odon, a D mappában maradnak.", "auth-note"),
+      text("p", "D  /  GOOGLE-FIÓK", "auth-eyebrow"),
+      text("h1", "Jó újra látni."),
+      text("p", "Jelentkezz be a Google-fiókoddal, hogy megnyisd a saját Drive-odon tárolt jegyzeteidet.", "auth-note"),
+      setup,
       login,
       status,
-    ]);
+    ], "google");
   });
 }
 
@@ -77,36 +88,36 @@ function showPin(host: HTMLElement, exists: boolean, email: string | null): Prom
     const input = el("input", "auth-input");
     input.type = "password";
     input.inputMode = "numeric";
-    input.autocomplete = "off";
-    input.maxLength = exists ? 12 : 6;
+    input.autocomplete = exists ? "current-password" : "new-password";
+    input.setAttribute("aria-label", "PIN-kód");
+    input.maxLength = 6;
+    input.pattern = "[0-9]{4,6}";
+    input.addEventListener("input", () => {
+      const digits = input.value.replace(/[^0-9]/g, "").slice(0, 6);
+      if (input.value !== digits) input.value = digits;
+    });
 
     const account = text("p", email ?? "", "auth-note");
-    const prompt = text("p", exists ? "Add meg a PIN-kódodat." : NEW_PIN_PROMPT, "auth-note");
+    const prompt = text("p", exists ? "Add meg a PIN-kódodat a folytatáshoz." : NEW_PIN_PROMPT, "auth-note");
     const status = text("p", "", "auth-note");
     const submit = button(exists ? "Feloldás" : "Tovább");
-    // Csak hibás PIN után látszik: új PIN csak friss Google-bejelentkezéssel állítható be.
-    const renew = button("Új PIN beállítása (Google)");
-    renew.hidden = true;
-    renew.addEventListener("click", async () => {
-      renew.disabled = true;
-      status.textContent = "Böngészőben jelentkezz be újra a Google-fiókoddal…";
-      try {
-        await api.authLogin();
-        await api.pinReset();
-        await showPin(host, false, email);
-        resolve();
-      } catch (error) {
-        status.textContent = String(error);
-        renew.disabled = false;
-      }
+    submit.classList.add("auth-primary");
+    const reveal = button("PIN megjelenítése");
+    reveal.setAttribute("aria-pressed", "false");
+    reveal.addEventListener("click", () => {
+      const visible = input.type === "password";
+      input.type = visible ? "text" : "password";
+      reveal.textContent = visible ? "PIN elrejtése" : "PIN megjelenítése";
+      reveal.setAttribute("aria-pressed", String(visible));
+      input.focus();
     });
+
     let firstEntry: string | null = null;
 
     const attempt = async () => {
       const pin = input.value;
-      const format = exists ? PIN_VERIFY_FORMAT : PIN_FORMAT;
-      if (!format.test(pin)) {
-        status.textContent = exists ? "A PIN 4–12 számjegy." : "A PIN 4–6 számjegy legyen.";
+      if (!PIN_FORMAT.test(pin)) {
+        status.textContent = "A PIN 4–6 számjegy legyen.";
         return;
       }
       submit.disabled = true;
@@ -117,7 +128,6 @@ function showPin(host: HTMLElement, exists: boolean, email: string | null): Prom
             return;
           }
           status.textContent = "Hibás PIN.";
-          renew.hidden = false;
         } else if (firstEntry === null) {
           firstEntry = pin;
           input.value = "";
@@ -144,7 +154,17 @@ function showPin(host: HTMLElement, exists: boolean, email: string | null): Prom
       if (event.key === "Enter") void attempt();
     });
 
-    frame(host, [avatar, text("h1", "D"), account, prompt, input, submit, renew, status]);
+    frame(host, [
+      avatar,
+      text("p", "D  /  BIZTONSÁG", "auth-eyebrow"),
+      text("h1", exists ? "Feloldás" : "Új PIN"),
+      account,
+      prompt,
+      input,
+      reveal,
+      submit,
+      status,
+    ], "pin");
     input.focus();
   });
 }
@@ -153,7 +173,8 @@ function showPin(host: HTMLElement, exists: boolean, email: string | null): Prom
 export async function ensureSignedIn(host: HTMLElement): Promise<void> {
   let status = await api.authStatus();
   if (!status.signedIn) {
-    await showLogin(host);
+    const info = await api.appInfo();
+    await showLogin(host, info.googleConfigured);
     status = await api.authStatus();
   }
 
@@ -170,5 +191,5 @@ export function showFatal(host: HTMLElement, message: string): void {
     await api.authLogout().catch(() => undefined);
     requestLock();
   });
-  frame(host, [text("h1", "D"), text("p", message, "auth-note"), retry, reset]);
+  frame(host, [text("p", "D  /  HIBA", "auth-eyebrow"), text("h1", "Nem sikerült elindítani."), text("p", message, "auth-note"), retry, reset], "google");
 }

@@ -1,6 +1,6 @@
 import { Compartment, EditorState, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { vim } from "@replit/codemirror-vim";
+import { getCM, vim } from "@replit/codemirror-vim";
 import { basicSetup } from "codemirror";
 
 export interface EditorHandle {
@@ -27,7 +27,7 @@ export function createEditor(
     state: EditorState.create({
       doc,
       extensions: [
-        vim(),
+        vim({ status: true }),
         basicSetup,
         editable.of(EditorState.readOnly.of(!startEditable)),
         EditorView.updateListener.of((update) => {
@@ -37,12 +37,21 @@ export function createEditor(
       ],
     }),
   });
+  const cm = getCM(view);
+  const onModeChange = (event: { mode: string }) => {
+    view.dom.dataset.vimMode = event.mode;
+  };
+  cm?.on("vim-mode-change", onModeChange);
+  view.dom.dataset.vimMode = cm?.state.vim?.mode ?? "normal";
   return {
     view,
     text: () => view.state.doc.toString(),
     setEditable: (on) => {
       view.dispatch({ effects: editable.reconfigure(EditorState.readOnly.of(!on)) });
     },
-    destroy: () => view.destroy(),
+    destroy: () => {
+      cm?.off("vim-mode-change", onModeChange);
+      view.destroy();
+    },
   };
 }

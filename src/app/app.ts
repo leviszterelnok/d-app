@@ -1,44 +1,142 @@
 import "../modules";
 import { getViews } from "../core/registry";
+import {
+  JOURNAL_OPEN_EVENT,
+  NAVIGATE_EVENT,
+  TASK_CREATE_EVENT,
+  TASK_CREATE_OPEN_EVENT,
+  WORKSPACE_HOME_EVENT,
+} from "../core/events";
 
-/**
- * Az app váza. Egyelőre egy egyszerű nézetváltó; a végleges desktop/mobil
- * felület később külön shell-modulként cserélhető.
- */
+/** App shell: navigation, keyboard shortcuts, and the active feature view. */
 export function mountApp(host: HTMLElement): () => void {
   // A belépési képernyő (PIN, bejelentkezés) ezzel eltűnik: a váz csak az app kezdete után jelenik meg.
   const nav = document.createElement("nav");
   nav.className = "shell-nav";
+  nav.setAttribute("aria-label", "Fő navigáció");
+  const brand = document.createElement("div");
+  brand.className = "nav-brand";
+  const mark = document.createElement("span");
+  mark.className = "nav-brand-mark";
+  mark.textContent = "D";
+  const brandName = document.createElement("span");
+  brandName.className = "nav-brand-name";
+  brandName.textContent = "D";
+  brand.append(mark, brandName);
+  const navItems = document.createElement("div");
+  navItems.className = "nav-items";
+  nav.append(brand, navItems);
   const content = document.createElement("main");
   content.className = "shell-content";
   host.replaceChildren(nav, content);
   host.className = "shell";
 
   let cleanup: (() => void) | void;
+  let activeView: string | null = null;
 
   const show = (id: string) => {
+    if (activeView === id) {
+      if (id === "workspace") window.dispatchEvent(new Event(WORKSPACE_HOME_EVENT));
+      return;
+    }
     const view = getViews().find((v) => v.id === id);
     if (!view) return;
     if (typeof cleanup === "function") cleanup();
     content.replaceChildren();
     cleanup = view.mount(content);
+    activeView = id;
     for (const btn of nav.querySelectorAll("button")) {
-      btn.classList.toggle("active", btn.dataset.id === id);
+      const active = btn.dataset.id === id;
+      btn.classList.toggle("active", active);
+      if (active) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
     }
+    requestAnimationFrame(() => {
+      if (activeView !== id) return;
+      content.querySelector<HTMLElement>("button:not(:disabled), [tabindex='0']")?.focus({ preventScroll: true });
+    });
   };
 
-  for (const view of getViews()) {
+  const views = getViews();
+  const icons: Record<string, string> = {
+    workspace: "⌂",
+    define: "▤",
+    tasks: "✓",
+    settings: "⚙",
+  };
+  for (const view of views) {
     const btn = document.createElement("button");
-    btn.textContent = view.title;
+    btn.className = "nav-item";
     btn.dataset.id = view.id;
+    const icon = document.createElement("span");
+    icon.className = "nav-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = icons[view.id] ?? "·";
+    const label = document.createElement("span");
+    label.className = "nav-label";
+    label.textContent = view.title;
+    btn.append(icon, label);
     btn.addEventListener("click", () => show(view.id));
-    nav.append(btn);
+    navItems.append(btn);
   }
 
-  const first = getViews()[0];
+  const first = views[0];
   if (first) show(first.id);
 
+  const onNavigate = (event: Event) => {
+    const id = (event as CustomEvent<string>).detail;
+    if (typeof id === "string") show(id);
+  };
+  const onTaskCreate = (event: Event) => {
+    const initialText = (event as CustomEvent<string>).detail;
+    show("tasks");
+    requestAnimationFrame(() => {
+      window.dispatchEvent(new CustomEvent<string>(TASK_CREATE_OPEN_EVENT, { detail: initialText }));
+    });
+  };
+  const onKey = (event: KeyboardEvent) => {
+    if (event.altKey && !event.ctrlKey && !event.metaKey && event.key === "0") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      show("workspace");
+      requestAnimationFrame(() => window.dispatchEvent(new Event(JOURNAL_OPEN_EVENT)));
+      return;
+    }
+    if (event.altKey && !event.ctrlKey && !event.metaKey && /^[1-9]$/.test(event.key)) {
+      const view = views[Number(event.key) - 1];
+      if (view) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        show(view.id);
+      }
+      return;
+    }
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const buttons = [...nav.querySelectorAll<HTMLButtonElement>(".nav-item")];
+    const current = buttons.findIndex((button) => button === document.activeElement);
+    if (current < 0) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+      event.preventDefault();
+      buttons[(current + 1) % buttons.length]?.focus();
+    } else if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+      event.preventDefault();
+      buttons[(current - 1 + buttons.length) % buttons.length]?.focus();
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      buttons[0]?.focus();
+    } else if (event.key === "End") {
+      event.preventDefault();
+      buttons.at(-1)?.focus();
+    }
+  };
+  window.addEventListener(NAVIGATE_EVENT, onNavigate);
+  window.addEventListener(TASK_CREATE_EVENT, onTaskCreate);
+  window.addEventListener("keydown", onKey, true);
+
   return () => {
+    window.removeEventListener(NAVIGATE_EVENT, onNavigate);
+    window.removeEventListener(TASK_CREATE_EVENT, onTaskCreate);
+    window.removeEventListener("keydown", onKey, true);
     if (typeof cleanup === "function") cleanup();
     cleanup = undefined;
   };

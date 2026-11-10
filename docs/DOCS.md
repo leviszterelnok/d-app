@@ -25,13 +25,14 @@ src/                      frontend (TypeScript)
   core/editor.ts          CodeMirror + vim szerkesztő-factory (olvasható/szerkeszthető váltás)
   core/image.ts           profilkép: négyzetes kivágás, JPEG data URL
   core/themes.ts          témák (színek, font, élek) + CSS-változók alkalmazása, mentés
-  modules/auth/           mesterjelszó, bejelentkezés, PIN, hibaképernyő
-  modules/workspace/      Napló nézet: fájlfa, tabok, session-időbélyeg, scratchpad, Alt-billentyűk
-  modules/tasks/          TODO (kategóriák) és QTASK (egy szavas, legfrissebb 10)
-  modules/workspace/scratch.ts, search.ts   scratchpad panel, keresés
+  modules/auth/           Google-bejelentkezés, PIN, PIN-visszaállítás, hibaképernyő
+  modules/workspace/      Napló, kategóriák, Define-tartományok, tabok és billentyűk
+  modules/workspace/definitions.ts  Define-adatok, tartománydekorációk és pozíciókövetés
+  modules/tasks/          TODO (kategóriák); QTASK csak D-parancsból hozható létre
+  modules/workspace/scratch.ts, search.ts   naplóba illesztett scratchpad-előnézet, keresés
   core/tasks.ts           TODO/QTASK tároló, sorosított írás, szekció-alapú QTASK-törlés
   core/sessions.ts        napló-szesszió logika és a szesszió-fejléc kiemelése
-  core/dcommands.ts       D-parancsok (vim ex-parancsra képezve)
+  core/dcommands.ts       parancsok NORMAL módban F2 + parancsbillentyű
   core/config.ts          felhasználói konfig (Drive: D_profile/config.json)
   modules/settings/       Beállítások: stílus, profilkép, zárolás, kijelentkezés
   styles.css              váz-stílusok, a témák CSS-változóit használja
@@ -83,50 +84,68 @@ Egyszeri `-s`/`-k` kapcsolóval a mentett kulcs felülírható. A kulcsok fordí
 |---|---|
 | Stack-választás | kész (Tauri 2 + TS) |
 | Deploy CLI (`./deploy`) | kulcstár, setup, build/debug/dev/run/icons/clean váz kész; **nincs még lefuttatva fordításra** |
-| Shell / nézetregiszter | váz kész |
+| Shell / nézetregiszter | kész: külön Főoldal, Define, Feladatok és Beállítások fülek; az aktív nézet megjelölése és fókuszba helyezése |
 | Szerkesztő (CodeMirror + vim) | kész, vim-mód alapbeállítással; olvasható alapállapot, a fájl-tabokon szerkesztés-kapcsoló |
 | Stílusok / Beállítások | 6 téma (Alap világos/sötét, Grafit, Óceán, Pixel, Freetime), választás mentve. A Pixel fontjai még nincsenek becsatolva (fallback). |
 | Pixel-szerkesztő (atlas) | **nincs**, később tervezzük |
 | Mesterjelszó / helyi titkostár | kész: AES-256-GCM, a fiók-token ebben van, nem az OS kulcstárban |
-| Google OAuth / bejelentkezés | kész (desktop: loopback + PKCE), a titkostárban |
-| PIN | kész (PBKDF2, `D_profile/pin.json`), zárolás hibázás után |
+| Google OAuth / bejelentkezés | kész (desktop: loopback + PKCE); kulcs nélküli builden a bejelentkező jelzi a `./deploy key set` teendőt |
+| PIN | kész (PBKDF2, `D_profile/pin.json`); hibás vagy régi, hosszt nem tároló felhőrekord automatikusan törlődik, majd új PIN állítható be |
 | Profilkép | kész: saját kép (négyzetre vágva, ≤400 KB) vagy a Google-kép; `D_profile/avatar.json` |
-| Drive vault (D-mappa olvasás/írás/lista/mkdir/törlés) | kész, csak a `D` mappán belül; szinkron és cache **nincs** |
-| Napló (session-időbélyeg, fájlfa, tabok, scratchpad) | kész: `napló.md` mindig az első tab, minden megnyitáskor `## ÉÉÉÉ-HH-NN ÓÓ:PP` fejléc; `scratchpad.md`; Alt+0 / Alt+1–9 / Alt+c |
-| TODO / QTASK | kész (alap): `todo.json` kategóriákkal, `qtasks.json` (egy szó, Enter, legfrissebb 10) |
-| D-mód parancsok (`dl`, `dq`, `dt`, `ds`) | kész (vim normál módban, ex-parancsra képezve): `dl` zárolás, `dq` kurzor alatti szó QTASK-ként, `dt` aktuális sor TODO-ként, `ds` aktuális sor szekciócím (`## …`) |
-| Szesszió (napló) | kész: megnyitáskor új szesszió, ha ≥5 perce nem volt bezárva (újranyitás-ablak); gépelés után 30 perc szünetnél új szessziós fejléc a fájl végi üres sorra |
+| Drive vault (D-mappa olvasás/írás/lista/mkdir/törlés/átnevezés) | kész, csak a `D` mappán belül; szinkron és cache **nincs** |
+| Napló | részleges: egyetlen rögzített buffer, `Alt+0`; munkamenetek külön Drive-fájlokban, egy folyamatos szerkesztőnézetben; régi `napló.md` automatikus szétbontása megnyitáskor |
+| Define-böngésző | részleges: külön Define fül hierarchikus kategória- és fájlfával; a fájlfa a kategóriák között böngészhető, kategória átnevezhető; a Főoldalról eltávolítva |
+| Define-tartomány | részleges: Visual kijelölés → `F2` `d` → kategória/név; a kijelölt naplórészlet Define-ként menthető és a Define-fából később megnyitható |
+| TODO / QTASK | részleges: egy feladatnézet kategória-navigációval; feladat létrehozásakor prioritás/határidő, tárolt létrehozási idő; státuszok (folyamatban/megszakítva/kész), jobb oldali státusz- és prioritás-szűrő; QTASK csak `F2` + `q`-val |
+| Parancsok | részleges: NORMAL módban `F2` után parancsbillentyű; az `F2` + `t` billentyűzetes feladatlétrehozó ablakot nyit; Visual kijelölésnél `F2` + `d` Define-t hoz létre |
+| Szesszió (napló) | kész: megnyitáskor új szesszió, ha ≥5 perce nem volt bezárva (újranyitás-ablak); gépelés után 30 perc szünetnél vizuális jelölő kerül a fájl végi üres sorra |
 | Keresés a jegyzetekben | kész (almappákkal együtt, sorszintű találatok) |
-| Scratchpad | kész: `scratchpad.md`, asztalin vékony jobb oszlop, mobilon vízszintesen görgethető sáv a napló mellett |
+| Scratchpad | részleges: NORMAL módban `F2` + `p` új bejegyzést szúr a naplóba; a naplóban csak az első sor előnézete látszik, kattintásra vagy `F2` + `p`-re megnyílik mellette a szerkeszthető tab; a tartalom külön Drive-fájlban él |
 | Konfig (billentyűk, időzítések) | kész: `D_profile/config.json` a Drive-on, Beállítások → D-parancsok és szesszió |
-| Szakasz-csoportosítás, vizuális módú csoportosítás | **nincs** |
-| Billentyűparancs-konfig (Drive-ban tárolt) | **nincs** |
-| Mobil UI | **nincs** |
+| Vizuális kijelölés fájlba csoportosítása, csoporthatárok módosítása | részleges: a tartomány létrehozása/követése megvan; meglévő tartományok újracsoportosítása és határainak külön parancsos szerkesztése **nincs** |
+| Tartós, eszközök közti cache és offline szerkesztési szinkron | részleges: a függő feltöltések hálózati hiba után memóriában maradnak és újrapróbálhatók; újraindítás utáni tartós offline cache **nincs** |
+| Billentyűzetes navigáció | részleges: `Alt+0` bármely nézetből a napló; `Alt+1..9` nézetváltás; `Alt+N`/nyilak tabváltás, `Alt+C` bezárás, `Ctrl+W` majd `h/j/k/l`; a gyorsbillentyűk magyarázata csak a főoldalon jelenik meg |
+| Betöltési visszajelzés | kész az API-hívásokhoz globális felső sávval, plusz a hosszabb workspace/TODO/keresés folyamatok saját jelzésével |
+| Ctrl+W ablak/panel navigáció | részleges: szerkesztőből `Ctrl+W`, majd `h/j/k/l`; teljes panelek közötti fókuszviselkedés még ellenőrizendő |
+| Mobil UI (Obsidian-szerű navigáció/gyorsválasztó) | **nincs** |
 
-## 5. Ismert hiányosságok / nyitott kérdések
+## 5. Megvalósítási sorrend és nyitott hiányosságok
 
-- **Nem fordítva / nem tesztelve:** a váz a környezetben nincs lefordítva; `npm install` és `cargo` build a te gépeden még nem futott le. Első lépés: `./deploy debug -s … -k …`.
+Az állapot nem jelenti azt, hogy az app a teljes specifikáció szerint kész. A hiányzó részeket a függőségeik és a napi használatra gyakorolt hatásuk szerint ebben a sorrendben kell megvalósítani:
+
+1. **Define-adatok biztonságos kezelése:** meglévő tartomány újracsoportosítása, határainak gyors szerkesztése és teljes billentyűzetes workflow.
+2. **Editor és adatfolytonosság:** desktop vizuális/interakciós ellenőrzés; helyi cache, újraindítás utáni offline feltöltés és ütközéskezelés; keresési találatnál sorra ugrás.
+3. **Gyors jegyzet- és feladatfolyamatok:** QTASK gyors megtekintése és ideiglenes törlés-visszaállítása; három másodperces, naplóvégi lista; TODO-értesítések és finomított kategóriák; section mód és kilépés a cím törlésekor.
+4. **Fiókbeállítás és mobil:** teljes app-billentyűkötés Drive-szinkronja; egységes, kurzort megőrző beviteli párbeszédablakok; mobil gyorsválasztó, gesztusok, editor-elrendezés és lock.
+5. **Kiadás előtti ellenőrzés:** Tauri desktopban vizuális/interakciós ellenőrzés, Linux/Android/Windows build és `./deploy` útvonalak kipróbálása.
+
+## 6. Ismert hiányosságok / nyitott kérdések
+
+- **Deploy és platform build:** a `./deploy` futtatási útvonalak Linux/Android/Windows célokon még nincsenek mind végigellenőrizve. Első lépés: `./deploy debug -s … -k …`.
 - **Ikonok hiányoznak:** `src-tauri/icons/` még nincs. A logó (D stílusos fontban) után: `./deploy icons logo.png`.
 - **Android:** `tauri android init` még nem futott; a `./deploy build android` ezt elvégzi, ha kell.
 - **`-k` értelmezése:** feltételezésem: a "hosszú google oauth izé" az OAuth **kliens-azonosító** (client ID). Ha más, a `config.rs`-ben és a `deploy`-ban kell átnevezni.
 - **Windows cross-compile:** jelenleg csak Windows gépen. Ha Linuxról kell, cargo-xwin vagy hasonló kell.
-- **Rust nincs fordítva:** a sandboxban nincs GTK/webkit2gtk, így a `cargo check` nem futott le. A backend kód (különösen a crate-API-k: `pbkdf2`, `aes-gcm`, `reqwest` 0.12, `open`, `url`) memóriából íródott; az első fordítás hibázhat.
-- **Frontend:** `tsc --noEmit` lefut; a vite build és a tényleges futás még nem volt kipróbálva.
+- **Rust ellenőrzés:** a helyi `cargo check` sikeres; ez nem helyettesíti a valós OAuth/Drive-hívások tesztelését.
+- **Frontend runtime:** a TypeScript/Vite build önmagában nem igazolja a Tauri OAuth/Drive működését vagy a billentyű-interakciókat; ezeket Tauri desktopban kell validálni.
 - **Titkostár:** `config_dir()/d-app/secrets.enc` (Linuxon `~/.config/d-app/`). Mesterjelszó nélkül nem nyílik meg. Elfelejtett mesterjelszó = a titkostár nem visszaállítható (`Kijelentkezés` törli).
 - **Mesterjelszó-próbálkozások:** memóriában számolódnak, újraindításkor nullázódnak.
 - **Bejelentkezés Androidon:** még nincs (a loopback és a titkostár másképp működik).
 - **PIN-zárolás:** a hibás próbálkozások számlálója memóriában van.
+- **Google/PIN belépés:** bejelentkezés nélkül Google OAuth szükséges. A hibás vagy régi, a PIN hosszát nem tároló felhőrekord automatikusan törlődik, és az app új PIN-t kér. A PIN mező 4–6 számjegyet fogad el; a PIN megjelenítése csak az aktuális bevitelt fedi fel.
 - **Kulcsok a deploy CLI-ben:** `~/.config/d-app/keys.json` (600), sima JSON; ez a fordítási kulcstár, nem a felhasználói titkostár.
-- **Vim-parancsok:** a `dX` (D-mód) parancsok és a csoportosítás még nincs; a CodeMirror vim-modul alapjai működnek.
-- **QTASK-automatikus törlés:** kész, szekciócím egyezésnél (mentéskor és `ds`-nél). A TODO-értesítések még nincsenek.
+- **Vim-parancsok:** `D` + `l`/`q`/`t`/`s` NORMAL módban; Visual kijelölésből a külön `D` `d` chord regisztrál Define-t. A kis `d` globálisan Vim-operátor marad.
+- **Naplómentés:** a napló egy buffer, de munkamenetenként külön fájlba kerül. Sikertelen feltöltés hálózat visszatérésekor újrapróbálódik; alkalmazás-újraindítás utáni offline feltöltés még nincs.
+- **Scratchpad:** inline markerrel és mellette nyíló szerkesztővel működik; árva bejegyzések kezelése, törlés/visszaállítás és mobilos gyors megnyitás még nincs.
+- **QTASK-automatikus törlés:** kész, szekciócím egyezésnél (mentéskor és `Ds`-nél). A TODO-értesítések még nincsenek.
 - **Keresésből a sorra ugrás** még nincs: a találat csak a fájlt nyitja meg.
 - **Szesszió-szabályok** értelmezése feltételezés: a 30 perc a gépelés nélküli idő, nem a nyitva töltött idő.
-- **D-parancsok tesztelése:** a vim-mappelés (`Vim.map`, `Vim.defineEx`) a @replit/codemirror-vim API-jára épül, ez még nincs kipróbálva.
+- **Parancsok:** NORMAL módban `F2` után `l`/`q`/`t`/`s`/`p`; Visual kijelölésnél `F2` + `d`; a mód és Vim-parancsmező az editor alján közös státuszsávot használ.
 - **App-zárolás fókuszvesztésnél** még nincs.
-- **Billentyűparancs-konfig Drive-szinkron** még nincs.
+- **Billentyűparancs-konfig Drive-szinkron:** csak a szerkesztőparancsok beállítása van meg; az Alt-kötések és a teljes appparancs-térkép még nincs.
 - **Mobil billentyűzet / gesztusok:** nincs megtervezve.
 
-## 6. Változásnapló
+## 7. Változásnapló
 
 - **0.1.0 (váz)** — előző Flutter-alap törölve a `main`-ről (history megmaradt). Tauri 2 + TS váz, modul-regiszter, CodeMirror+vim szerkesztő alap, ez a dokumentáció.
 - **0.1.1** — `build.sh` / `debug.sh` helyett egységes `./deploy` CLI: kulcstár (`key set/show/clear`), `setup`, `build`, `debug`, `dev`, `run`, `icons`, `clean`.
@@ -135,4 +154,10 @@ Egyszeri `-s`/`-k` kapcsolóval a mentett kulcs felülírható. A kulcsok fordí
 - **0.2.0** — Google bejelentkezés (loopback + PKCE, `drive.file` scope), refresh token a kulcstárban, PIN (PBKDF2, Drive-on), kijelentkezés és zárolás a Beállításokban, D-mappára korlátozott Drive-elérés (`vault_read` / `vault_write`).
 - **0.2.1** — Mesterjelszó + helyi AES-256-GCM titkostár az OS kulcstár helyett. `D_profile` a Drive gyökerébe került (nem a `D` alá). Profilkép (saját vagy Google). Vault: lista, mappa-létrehozás, törlés.
 - **0.2.2** — Napló nézet (fájlfa, tabok, session-időbélyeg, scratchpad, Alt-billentyűk, olvasható fájlok szerkesztés-kapcsolóval, debounce-olt mentés), TODO és QTASK nézet. Régi demo szerkesztő modul törölve.
-- **0.2.3** — Szesszió-logika (újranyitás 5 perc, új szessziós fejléc 30 perc szünet után, fájl végi üres soron), keresés, scratchpad panel, D-parancsok (`dl`/`dq`/`dt`/`ds`), konfig a Drive-on (`D_profile/config.json`), QTASK szekció-alapú automatikus törlés. A TODO-nézet a `core/tasks.ts` sorosított rétegére épül.
+- **0.2.3** — Szesszió-logika (újranyitás 5 perc, új szessziós fejléc 30 perc szünet után, fájl végi üres soron), keresés, scratchpad panel, D-parancsok (`Dl`/`Dq`/`Dt`/`Ds`), konfig a Drive-on (`D_profile/config.json`), QTASK szekció-alapú automatikus törlés. A TODO-nézet a `core/tasks.ts` sorosított rétegére épül.
+- **0.2.4** — Belépőképernyő megújítva; a Google OAuth-kulcs hiánya egyértelmű beállítási útmutatót ad. A PIN megjeleníthető; hibás vagy régi PIN-rekord automatikusan törlődik, majd új PIN állítható be.
+- **0.2.5** — Scratchpad alapból zárva, Alt+S-re nyílik/záródik; napló-időbélyegek valódi szövegként törlődnek, és csak NORMAL módban, üres sorokon, eltolás nélkül látszanak. A napló szerkesztője és fájlfülei jobban elkülönülnek.
+- **0.2.6** — Workspace főoldal kategóriákkal; a Define fájlnézete csak választás után nyílik meg, a napló az első tab marad. Javított parancsok, közös Vim státusz/parancssáv és erősebb VS Code-szerű panelkeretek.
+- **0.2.7** — Define-ben először a felső szintű csoportmappák látszanak, majd csoportválasztásra annak fájlfája; Alt+N és Alt+nyilak buffer-váltás, Alt+C az aktív nem-fő buffer bezárása.
+- **0.2.8** — Define-tartományok `cats/` alatti JSON-rekordként, Visual `D` `d`-vel létrehozva; névjelölés és változáskövetés a naplóban; QTASK kikerült a TODO nézetből; kategória átnevezés, Ctrl+W h/j/k/l és alkalmazásszintű API betöltési sáv.
+- **0.2.9** — Egyetlen rögzített, `Alt+0`-val elérhető naplóbuffer; a régi napló munkamenetekre migrálódik; munkamenetenként külön fájlba ment. A feladatok státusz/prioritás szerinti szűrése és billentyűzetes létrehozása.

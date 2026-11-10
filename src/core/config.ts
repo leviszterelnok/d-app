@@ -5,11 +5,12 @@ import { api } from "./api";
  * A `D_profile/config.json`-ban él a Drive-on, így minden eszközön ugyanaz.
  */
 
-export const D_COMMANDS = ["lock", "qtask", "task", "section"] as const;
+export const D_COMMANDS = ["lock", "qtask", "task", "section", "scratchpad"] as const;
 export type DCommand = (typeof D_COMMANDS)[number];
+export const D_COMMAND_PREFIX = "F2";
 
 export interface Config {
-  /** pl. { "dq": "qtask" } — a kulcs két karakteres, `d`-vel kezdődik. */
+  /** Például { "F2q": "qtask" } — NORMAL módban az előtag, majd a parancsbillentyű. */
   keybinds: Record<string, DCommand>;
   session: {
     /** Ennyi percen belüli újranyitás még ugyanaz a szesszió. */
@@ -20,7 +21,13 @@ export interface Config {
 }
 
 export const DEFAULT_CONFIG: Config = {
-  keybinds: { dl: "lock", dq: "qtask", dt: "task", ds: "section" },
+  keybinds: {
+    F2l: "lock",
+    F2q: "qtask",
+    F2t: "task",
+    F2s: "section",
+    F2p: "scratchpad",
+  },
   session: { resumeMin: 5, idleMin: 30 },
 };
 
@@ -39,10 +46,13 @@ function positive(value: unknown, fallback: number): number {
 export function parseConfig(raw: unknown): Config {
   const obj = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
 
-  const keybinds: Record<string, DCommand> = {};
+  const keybinds: Record<string, DCommand> = { ...DEFAULT_CONFIG.keybinds };
   const binds = typeof obj.keybinds === "object" && obj.keybinds !== null ? (obj.keybinds as Record<string, unknown>) : DEFAULT_CONFIG.keybinds;
   for (const [key, command] of Object.entries(binds)) {
-    if (/^d[a-z]$/.test(key) && isCommand(command)) keybinds[key] = command;
+    const normalized = /^d[a-z]$/i.test(key)
+      ? `${D_COMMAND_PREFIX}${key[1].toLowerCase()}`
+      : key.toLowerCase();
+    if (/^f2[a-z]$/.test(normalized) && isCommand(command)) keybinds[normalized] = command;
   }
 
   const session = typeof obj.session === "object" && obj.session !== null ? (obj.session as Record<string, unknown>) : {};
