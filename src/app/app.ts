@@ -94,7 +94,43 @@ export function mountApp(host: HTMLElement): () => void {
       window.dispatchEvent(new CustomEvent<string>(TASK_CREATE_OPEN_EVENT, { detail: initialText }));
     });
   };
+  let awaitingPanelDirection = false;
   const onKey = (event: KeyboardEvent) => {
+    if (awaitingPanelDirection) {
+      awaitingPanelDirection = false;
+      delete document.documentElement.dataset.dPanelDirection;
+      if (!event.altKey && !event.ctrlKey && !event.metaKey && /^[hjkl]$/i.test(event.key)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const direction = event.key.toLowerCase();
+        const current = document.activeElement;
+        if (!(current instanceof HTMLElement)) return;
+        const currentRect = current.getBoundingClientRect();
+        const candidates = [...host.querySelectorAll<HTMLElement>(
+          "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex='0'], [contenteditable='true']",
+        )].filter((element) => element !== current && !element.hidden
+          && element.offsetWidth > 0 && element.offsetHeight > 0
+          && !element.closest("[inert], [aria-hidden='true']"));
+        const ranked = candidates.map((element) => {
+          const rect = element.getBoundingClientRect();
+          const dx = rect.left + rect.width / 2 - (currentRect.left + currentRect.width / 2);
+          const dy = rect.top + rect.height / 2 - (currentRect.top + currentRect.height / 2);
+          const primary = direction === "h" ? -dx : direction === "l" ? dx : direction === "j" ? dy : -dy;
+          const secondary = direction === "h" || direction === "l" ? Math.abs(dy) : Math.abs(dx);
+          return { element, primary, score: Math.abs(primary) + secondary * 2 };
+        }).filter((item) => item.primary > 0).sort((a, b) => a.score - b.score);
+        ranked[0]?.element.focus();
+      }
+      return;
+    }
+    if (event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey
+      && event.key.toLowerCase() === "w") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      awaitingPanelDirection = true;
+      document.documentElement.dataset.dPanelDirection = "pending";
+      return;
+    }
     if (event.altKey && !event.ctrlKey && !event.metaKey && event.key === "0") {
       event.preventDefault();
       event.stopImmediatePropagation();

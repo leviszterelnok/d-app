@@ -513,65 +513,6 @@ function mountWorkspace(host: HTMLElement, initialSurface: "home" | "define" = "
     });
   }
 
-  function focusDirection(direction: string): void {
-    const focused = document.activeElement;
-    const focusedTab = tabs.find((tab) => tab.editor.view.hasFocus);
-    if (!focusedTab && focused instanceof HTMLElement && (explorer.contains(focused) || home.contains(focused))) {
-      const current = focused.getBoundingClientRect();
-      const candidates = [...layout.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)")]
-        .filter((element) => element !== focused && !element.hidden && element.offsetWidth > 0 && element.offsetHeight > 0);
-      const ranked = candidates
-        .map((element) => {
-          const rect = element.getBoundingClientRect();
-          const dx = rect.left + rect.width / 2 - (current.left + current.width / 2);
-          const dy = rect.top + rect.height / 2 - (current.top + current.height / 2);
-          const primary = direction === "h" ? dx : direction === "l" ? -dx : direction === "j" ? dy : -dy;
-          const secondary = direction === "h" || direction === "l" ? Math.abs(dy) : Math.abs(dx);
-          return { element, primary, score: Math.abs(primary) + secondary * 2 };
-        })
-        .filter((entry) => entry.primary > 0)
-        .sort((a, b) => a.score - b.score);
-      if (ranked[0]) {
-        ranked[0].element.focus();
-        return;
-      }
-      if (direction === "l" && active) active.editor.view.focus();
-      return;
-    }
-
-    if (active && active.editor.view.hasFocus) {
-      const visibleEditors = tabs.filter((tab) => !tab.pane.hidden);
-      if (visibleEditors.length > 1 && (direction === "h" || direction === "l" || direction === "j" || direction === "k")) {
-        const index = visibleEditors.indexOf(active);
-        const delta = direction === "h" || direction === "k" ? -1 : 1;
-        const next = visibleEditors[(index + delta + visibleEditors.length) % visibleEditors.length];
-        setActive(next);
-        return;
-      }
-      if (direction === "h" && !explorer.hidden) {
-        const target = groupList.querySelector<HTMLButtonElement>(".group-nav-item.active")
-          ?? tree.querySelector<HTMLButtonElement>(".tree-item");
-        target?.focus();
-        return;
-      }
-      if ((direction === "j" || direction === "k") && visibleEditors.length === 1 && !explorer.hidden) {
-        const target = direction === "j"
-          ? tree.querySelector<HTMLButtonElement>(".tree-item")
-          : groupList.querySelector<HTMLButtonElement>(".group-nav-item.active");
-        target?.focus();
-      }
-      return;
-    }
-    if (direction === "l" && active) {
-      active.editor.view.focus();
-      return;
-    }
-    if (direction === "h" && !explorer.hidden) {
-      (groupList.querySelector<HTMLButtonElement>(".group-nav-item.active")
-        ?? tree.querySelector<HTMLButtonElement>(".tree-item"))?.focus();
-    }
-  }
-
   async function save(tab: Tab): Promise<void> {
     if (tab.saveTimer !== null) {
       window.clearTimeout(tab.saveTimer);
@@ -1276,8 +1217,8 @@ function mountWorkspace(host: HTMLElement, initialSurface: "home" | "define" = "
   addFolder.addEventListener("click", () => askName("folder"));
 
   // --- billentyűk: Alt+0 fő napló, Alt+n/nyilak buffer, Alt+c bezárás ---
-  let awaitingWindowDirection = false;
   function onKey(event: KeyboardEvent): void {
+    if (document.documentElement.dataset.dPanelDirection === "pending") return;
     const target = event.target;
     const insideEditor = active?.editor.view.contentDOM.contains(target as Node) ?? false;
     const insideInput = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
@@ -1354,15 +1295,6 @@ function mountWorkspace(host: HTMLElement, initialSurface: "home" | "define" = "
         return;
       }
     }
-    if (awaitingWindowDirection) {
-      awaitingWindowDirection = false;
-      if (!insideInput && /^[hjkl]$/i.test(event.key)) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        focusDirection(event.key.toLowerCase());
-        return;
-      }
-    }
     if (event.key.startsWith("Arrow") && target instanceof HTMLElement) {
       const direction = event.key.slice(5).toLowerCase();
       const selector = target.closest(".group-nav-item, .tree-item");
@@ -1379,12 +1311,6 @@ function mountWorkspace(host: HTMLElement, initialSurface: "home" | "define" = "
           return;
         }
       }
-    }
-    if (event.ctrlKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === "w" && !insideInput) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      awaitingWindowDirection = true;
-      return;
     }
     if (event.key === "i" && !event.altKey && !event.ctrlKey && !event.metaKey
       && active?.definitionReadOnly && insideEditor) {
