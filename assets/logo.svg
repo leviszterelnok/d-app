@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="50%" r="72%">
+      <stop offset="0%"   stop-color="#5f8a69"/>
+      <stop offset="45%"  stop-color="#2c4433"/>
+      <stop offset="100%" stop-color="#0b120d"/>
+    </radialGradient>
+    <linearGradient id="letter" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%"   stop-color="#f4fbf5"/>
+      <stop offset="100%" stop-color="#a9d3b1"/>
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="14" result="b"/>
+      <feFlood flood-color="#8fb596" flood-opacity="0.55"/>
+      <feComposite in2="b" operator="in"/>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" rx="200" fill="url(#bg)"/>
+  <text x="512" y="700" text-anchor="middle" font-family="Poppins" font-weight="700" font-size="620"
+        fill="url(#letter)" filter="url(#glow)" letter-spacing="-20">D</text>
+</svg>
