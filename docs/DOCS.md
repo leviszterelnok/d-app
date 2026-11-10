@@ -86,7 +86,7 @@ A plugin deploye egyszerűbb: nincs kulcs a buildben, nincs natív bundle.
 - Fejlesztés közben a Hot Reload közösségi plugin ajánlott.
 - Kiadás: GitHub release (`main.js`, `manifest.json`, `styles.css`); telepítés BRAT-tal vagy kézzel.
 
-Ezek még **nincsenek megírva**, lásd `tasks/261110-obsidian-plugin-vaz.md`.
+Ezek még **nincsenek megírva**.
 
 ## 6. Állapot
 
