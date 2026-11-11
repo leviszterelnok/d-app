@@ -20,7 +20,100 @@ class DApp extends StatelessWidget {
         ),
         scaffoldBackgroundColor: const Color(0xFFF5F3EE),
       ),
-      home: const DiaryPage(),
+      home: const AppShell(),
+    );
+  }
+}
+
+class AppShell extends StatefulWidget {
+  const AppShell({super.key});
+
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  static const _tabs = <_TabSpec>[
+    _TabSpec('Napló', Icons.edit_note_outlined, Icons.edit_note),
+    _TabSpec('Feladatok', Icons.checklist_outlined, Icons.checklist),
+    _TabSpec('Beállítások', Icons.tune_outlined, Icons.tune),
+  ];
+
+  int _index = 0;
+
+  void _select(int index) => setState(() => _index = index);
+
+  Widget _pageFor(int index) {
+    return switch (index) {
+      0 => const DiaryPage(),
+      _ => _PlaceholderPage(title: _tabs[index].label),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 700;
+    final page = _pageFor(_index);
+
+    if (wide) {
+      return Scaffold(
+        body: Row(
+          children: [
+            NavigationRail(
+              selectedIndex: _index,
+              onDestinationSelected: _select,
+              labelType: NavigationRailLabelType.all,
+              destinations: [
+                for (final tab in _tabs)
+                  NavigationRailDestination(
+                    icon: Icon(tab.icon),
+                    selectedIcon: Icon(tab.selectedIcon),
+                    label: Text(tab.label),
+                  ),
+              ],
+            ),
+            const VerticalDivider(width: 1),
+            Expanded(child: page),
+          ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      body: page,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _index,
+        onDestinationSelected: _select,
+        destinations: [
+          for (final tab in _tabs)
+            NavigationDestination(
+              icon: Icon(tab.icon),
+              selectedIcon: Icon(tab.selectedIcon),
+              label: tab.label,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TabSpec {
+  const _TabSpec(this.label, this.icon, this.selectedIcon);
+
+  final String label;
+  final IconData icon;
+  final IconData selectedIcon;
+}
+
+class _PlaceholderPage extends StatelessWidget {
+  const _PlaceholderPage({required this.title});
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Text(title, style: Theme.of(context).textTheme.headlineMedium),
     );
   }
 }
