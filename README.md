@@ -4,27 +4,9 @@ A D egy személyes napló app kísérlete. Ez a Flutter-próba egyetlen képerny
 
 ## Futtatás és build
 
-Szükséges a Flutter SDK. A Linuxos futtatáshoz Linux desktop build eszközök is kellenek.
+Szükséges a Flutter SDK. A repó csak az appkódot tartalmazza: a `src/main.dart` fájlt. A Flutter projekt váza (pubspec, platformfájlok) nincs a repóban; helyi `flutter create` után másold be vagy hivatkozz rá.
 
-```sh
-./build.sh run
-```
-
-Linuxos release build:
-
-```sh
-./build.sh
-```
-
-Androidos release APK:
-
-```sh
-./build.sh android
-```
-
-A build kimenetei a gyökér `build/` könyvtárába kerülnek. Az Android platformfájlokat a script első Android buildnél hozza létre a `dart/` alatt.
-
-A fő appkód a gyökér `src/main.dart` fájljában van. A Flutter projekt és a Linuxos C++ runner a `dart/` alatt található; ezt az első UI-próbánál nem kell módosítani.
+A korábbi `build.sh` és a `dart/` mappa a Git-előzményekben megvan.
 
 ## Projekt története
 
