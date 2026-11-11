@@ -21,17 +21,15 @@ struct DApp {
 }
 
 impl eframe::App for DApp {
-    fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
-        egui::CentralPanel::default().show(context, |ui| {
-            ui.heading("D — a saját naplód");
-            ui.label("Első lépés: egy ablak és egy írható szövegmező.");
-            ui.add_space(12.0);
-            ui.add_sized(
-                ui.available_size(),
-                egui::TextEdit::multiline(&mut self.entry)
-                    .hint_text("Kezdj el írni…")
-                    .font(egui::TextStyle::Monospace),
-            );
-        });
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        ui.heading("D — a saját naplód");
+        ui.label("Első lépés: egy ablak és egy írható szövegmező.");
+        ui.add_space(12.0);
+        ui.add_sized(
+            ui.available_size(),
+            egui::TextEdit::multiline(&mut self.entry)
+                .hint_text("Kezdj el írni…")
+                .font(egui::TextStyle::Monospace),
+        );
     }
 }
