@@ -80,7 +80,7 @@ case "$cmd" in
     fi
     ;;
   dev)
-    flutter run -d linux --no-pub -t "$target"
+    flutter run -d linux -t "$target"
     ;;
   release|debug)
     if [[ "$platform" == "linux" ]]; then
