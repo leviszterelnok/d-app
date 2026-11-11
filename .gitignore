@@ -1,11 +1,5 @@
-# Node / frontend
-node_modules/
-dist/
-*.local
-
-# Tauri / Rust
-src-tauri/target/
-src-tauri/gen/
+# Rust
+target/
 
 # Build output
 build/
@@ -24,5 +18,5 @@ bin/
 .env.*
 !.env.example
 
-# Ügynökök helyi klónjai (mindenki a saját mappájában dolgozik)
+# Helyi fejlesztői klónok
 .agents/
