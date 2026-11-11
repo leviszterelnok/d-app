@@ -52,3 +52,7 @@ node_modules/
 dist/
 target/
 .agents/
+
+# Helyi Flutter-projekt (app/) és deploy kimenet (dist/)
+/app/
+/dist/

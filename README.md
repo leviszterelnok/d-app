@@ -4,7 +4,21 @@ A D egy személyes napló app kísérlete. Ez a Flutter-próba egyetlen képerny
 
 ## Futtatás és build
 
-Szükséges a Flutter SDK. A repó csak az appkódot tartalmazza: a `src/main.dart` fájlt. A Flutter projekt váza (pubspec, platformfájlok) nincs a repóban; helyi `flutter create` után másold be vagy hivatkozz rá.
+Szükséges a Flutter SDK. A repó az appkódot tartalmazza (`src/main.dart`). A Flutter-projekt váza az `app/` mappában jön létre, ez nincs a Gitben.
+
+Futtatás (első alkalommal létrehozza az `app/` mappát):
+
+```sh
+scripts/deploy.sh linux
+```
+
+Csak futtatás fejlesztés közben:
+
+```sh
+cd app && flutter run -d linux -t ../src/main.dart
+```
+
+Release build: `scripts/deploy.sh linux` vagy `scripts/deploy.sh android`. Az eredmény a `dist/` mappában van.
 
 A korábbi `build.sh` és a `dart/` mappa a Git-előzményekben megvan.
 
