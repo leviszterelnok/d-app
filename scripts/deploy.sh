@@ -51,7 +51,13 @@ if [[ ! -f "$app/pubspec.yaml" ]]; then
 fi
 
 cd "$app"
-flutter pub get
+
+# A pub get csak akkor fut, ha a pubspec.yaml vagy a pubspec.lock változott.
+pub_hash="$({ cat pubspec.yaml; cat pubspec.lock 2>/dev/null || true; } | sha256sum)"
+if [[ ! -f .pub-stamp ]] || [[ "$(cat .pub-stamp)" != "$pub_hash" ]]; then
+  flutter pub get
+  printf '%s' "$pub_hash" > .pub-stamp
+fi
 
 case "$cmd" in
   analyze)
@@ -69,7 +75,7 @@ case "$cmd" in
     fi
     ;;
   dev)
-    flutter run -d linux -t "$target"
+    flutter run -d linux --no-pub -t "$target"
     ;;
   release|debug)
     if [[ "$platform" == "linux" ]]; then
