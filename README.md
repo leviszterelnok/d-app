@@ -30,6 +30,6 @@ A korábbi `build.sh` és a `dart/` mappa a Git-előzményekben megvan.
 - **Rust + egui (2026-11-11, `3093d76`–`1165e58`):** minimális írható ablak készült és lefordult.
 - **Vite + TypeScript (2026-11-11, munkafa-próba):** böngészős változat volt; az app-szerűség és a fejlesztési rétegek nem tetszettek, ezért lecseréltük.
 - **Flutter (2026-11-11, jelenlegi próba):** kis, natív asztali app alapját vizsgáljuk.
-- **Lapok és navigáció (2026-11-11):** a Flutter próbába `AppShell` került: oldalsó sín széles, alsó sáv keskeny nézetben, a Napló mellett Feladatok és Beállítások placeholder lapokkal.
+- **Lapok és navigáció (2026-11-11):** a Flutter próbába `AppShell` került: oldalsó sín széles, alsó sáv keskeny nézetben, a Napló mellett Feladatok és Beállítások placeholder lapokkal. Később visszavontuk: a kezdőképernyő most csak a naplómező, feliratok nélkül (a korábbi commitok a történetben vannak).
 
 A korábbi kódok és irányváltások commitjai a Git-előzményekben maradtak.

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Flutter build, futtatás, elemzés és takarítás a src/main.dart-ból.
 # Használat: scripts/deploy.sh [parancs] [platform]
-#   parancs:   release (alap) | debug | run | analyze | clean
+#   parancs:   release (alap) | debug | run | dev | analyze | clean
 #   platform:  linux (alap) | android
 #   build kimenet: dist/
-#   run: fejlesztői futtatás (hot reload a terminálban, kilépés: q)
+#   run: a meglévő release build indítása, csak ha még nincs, akkor épít
+#   dev: flutter run, hot reload-dal (kilépés a terminálban: q)
 set -euo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -15,7 +16,7 @@ cmd="${1:-release}"
 platform="${2:-linux}"
 
 usage() {
-  printf 'Használat: scripts/deploy.sh [release|debug|run|analyze|clean] [linux|android]\n' >&2
+  printf 'Használat: scripts/deploy.sh [release|debug|run|dev|analyze|clean] [linux|android]\n' >&2
   exit 2
 }
 
@@ -25,7 +26,7 @@ case "$platform" in
 esac
 
 case "$cmd" in
-  release|debug|run|analyze|clean) ;;
+  release|debug|run|dev|analyze|clean) ;;
   *) usage ;;
 esac
 
@@ -58,10 +59,17 @@ case "$cmd" in
     ;;
   run)
     if [[ "$platform" == "linux" ]]; then
-      flutter run -d linux -t "$target"
+      bin="$app/build/linux/x64/release/bundle/d_app"
+      if [[ ! -x "$bin" ]]; then
+        flutter build linux --release -t "$target"
+      fi
+      "$bin"
     else
-      flutter run -t "$target"
+      flutter run --release -t "$target"
     fi
+    ;;
+  dev)
+    flutter run -d linux -t "$target"
     ;;
   release|debug)
     if [[ "$platform" == "linux" ]]; then
