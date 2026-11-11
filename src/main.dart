@@ -3,8 +3,8 @@ import 'package:window_manager/window_manager.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await windowManager.ensureInitialized();
-  await windowManager.setFullScreen(true);
+  await WindowManager.instance.ensureInitialized();
+  await WindowManager.instance.setFullScreen(true);
   runApp(const DApp());
 }
 
