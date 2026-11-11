@@ -1,29 +1,38 @@
 # D
 
-A D egy személyes napló app kísérlete. A mostani cél egy kis, saját Rust alkalmazás, amit lépésenként építünk. Első mérföldkő: egy ablak és egy írható szövegmező.
+A D egy személyes napló app kísérlete. Ez a Flutter-próba egyetlen képernyő: megnyitható ablak, dátum, Material 3 kinézet és gépelhető naplómező. A beírt szöveg bezáráskor még elveszik.
 
-## Futtatás
+## Futtatás és build
 
-Szükséges: Rust stable és Cargo. Linuxon grafikus felület is kell; az `eframe` natív ablakhoz a winitet, rajzoláshoz alapértelmezetten a wgpu-t használja.
+Szükséges a Flutter SDK. A Linuxos futtatáshoz Linux desktop build eszközök is kellenek.
 
 ```sh
-cargo run
+./build.sh run
 ```
 
-## Stack
+Linuxos release build:
 
-- Rust 2024 edition
-- `egui` felület, `eframe` natív alkalmazáskeret
+```sh
+./build.sh
+```
 
-A szöveg jelenleg csak memóriában él: az ablak bezárásakor elveszik. Ez szándékos első lépés; mentést később, külön kis feladatként adunk hozzá.
+Androidos release APK:
+
+```sh
+./build.sh android
+```
+
+A build kimenetei a gyökér `build/` könyvtárába kerülnek. Az Android platformfájlokat a script első Android buildnél hozza létre a `dart/` alatt.
+
+A fő appkód a gyökér `src/main.dart` fájljában van. A Flutter projekt és a Linuxos C++ runner a `dart/` alatt található; ezt az első UI-próbánál nem kell módosítani.
 
 ## Projekt története
 
-A repó korábbi korszakai Gitben visszanézhetők; az alábbiak röviden összefoglalják az irányváltásokat.
-
-- **Flutter (2026-11-08, `a19a865`–`96c379e`):** Androidra és Linuxra készült, Google Drive-központú személyes munkaterület, fájlokkal, naplóval és feladatokkal.
+- **Flutter (2026-11-08, `a19a865`–`96c379e`):** Androidra és Linuxra készült, Google Drive-központú személyes munkaterület.
 - **Tauri 2 + TypeScript (2026-11-09–10, `41eb6c6`–`e1a2196`):** saját napló app CodeMirror szerkesztővel és Rust backenddel. Sok funkció bekerült, de a teljes platformos buildet nem ellenőriztük.
-- **Obsidian-bővítmény (2026-11-10, `86b382a`–`479db2a`):** a saját app helyett Obsidianra épülő plugin lett a terv. A plugin-váz és a működő funkciók nem készültek el; az irányváltás nem vált be, ezért ezt lezárt kísérletnek tekintjük. A commitok: `86b382a` (irányváltás és dokumentáció), `479db2a` (a kiinduló feladatok törlése és a README történeti összefoglalója).
-- **Rust + egui (2026-11-11–):** visszatérés a saját apphoz. A jelenlegi induló pont egy minimális natív ablak írható szövegmezővel.
+- **Obsidian-bővítmény (2026-11-10, `86b382a`–`479db2a`):** a saját app helyett Obsidianra épülő plugin lett a terv. A plugin-váz nem készült el; ez az irányváltás nem vált be.
+- **Rust + egui (2026-11-11, `3093d76`–`1165e58`):** minimális írható ablak készült és lefordult.
+- **Vite + TypeScript (2026-11-11, munkafa-próba):** böngészős változat volt; az app-szerűség és a fejlesztési rétegek nem tetszettek, ezért lecseréltük.
+- **Flutter (2026-11-11, jelenlegi próba):** kis, natív asztali app alapját vizsgáljuk.
 
-A régi kódverziókhoz a Git-előzményekben lehet visszanyúlni; a jelenlegi munkafa a kis egui alkalmazásra összpontosít.
+A korábbi kódok és irányváltások commitjai a Git-előzményekben maradtak.
