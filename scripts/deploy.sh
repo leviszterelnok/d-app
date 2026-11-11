@@ -52,6 +52,11 @@ fi
 
 cd "$app"
 
+# A window_manager a teljes képernyős ablakhoz kell (Flutter-oldali, nem a runner).
+if ! grep -q '^  window_manager:' pubspec.yaml; then
+  flutter pub add window_manager
+fi
+
 # A pub get csak akkor fut, ha a pubspec.yaml vagy a pubspec.lock változott.
 pub_hash="$({ cat pubspec.yaml; cat pubspec.lock 2>/dev/null || true; } | sha256sum)"
 if [[ ! -f .pub-stamp ]] || [[ "$(cat .pub-stamp)" != "$pub_hash" ]]; then
@@ -66,7 +71,7 @@ case "$cmd" in
   run)
     if [[ "$platform" == "linux" ]]; then
       bin="$app/build/linux/x64/release/bundle/d_app"
-      if [[ ! -x "$bin" ]]; then
+      if [[ ! -x "$bin" || "$target" -nt "$bin" ]]; then
         flutter build linux --release -t "$target"
       fi
       "$bin"
