@@ -1,18 +1,14 @@
 # D — mit tud most?
 
-A D jelenleg egy kipróbálható naplóablak Linuxra.
+A D jelenleg egy alap Flutter-app: indításkor a „Hello, World” szöveg látszik.
 
 ## Most használható
 
-- Teljes képernyőn megnyílik.
-- Van benne egy nagy, többsoros mező, ahová lehet írni.
-- Balra sorszámok látszanak, az aktuális sor ki van emelve.
-- Gépelés közben a kurzor automatikusan látható marad.
+- Az app elindítható (`cd d_app && flutter run`).
 
 ## Ami még nincs benne
 
-- A beírt szöveg bezáráskor elveszik.
-- Nem lehet régebbi naplóbejegyzéseket megnyitni.
-- Nincs keresés, fájlba mentés vagy eszközök közötti szinkronizálás.
+- Napló, jegyzet vagy feladat rögzítése.
+- Mentés, keresés vagy eszközök közötti szinkronizálás.
 
 Ez egy technológiai próba: azt nézzük meg, milyen érzés Flutterben építeni a D-t.

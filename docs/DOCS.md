@@ -1,11 +1,18 @@
 # D — műszaki állapot
 
-A jelenlegi próba Flutter/Dart alapú app. A repóban a `src/main.dart` van. A Flutter-projekt váza az `app/` mappában jön létre (`.gitignore`-ban), a `scripts/deploy.sh` hozza létre, ha hiányzik, és release buildet készít `dist/`-be. A képernyő Material 3 témát használ.
+Az aktuális projekt a `d_app/` mappában van: egy Flutter-projekt, a `flutter create` alapértelmezett vázán.
 
-Az app indításkor teljes képernyőre vált (`window_manager`, `setFullScreen(true)`). Jelenleg a `DiaryPage` az egyetlen képernyő, navigáció és feliratok nélkül. A naplómező legfeljebb 960 px széles, középre igazított, kerekített panel: bal oldalon sorszámsáv (64 px), az aktív sor háttérrel és világosabb sorszámmal jelölve. Gépelés közben a kurzor automatikusan látható marad. Cél: ne a képernyő szélén írj. Minimalista marad: nincs dátum, cím vagy súgó a képernyőn.
+- `d_app/lib/main.dart`: egy `MyApp` widget, ami „Hello, World” szöveget mutat egy `Scaffold`-ban.
+- `d_app/pubspec.yaml`: név `d_app`, Flutter SDK, `cupertino_icons`, `flutter_lints`.
+- Platform-mappák: `android`, `ios`, `linux`, `macos`, `web`, `windows`.
 
-`flutter analyze` és `flutter build linux --debug` sikeres. A fejlesztői környezetnek nincs elérhető grafikus kijelzője, ezért itt a natív ablakot nem lehetett megnyitni.
+Naplófunkció, mentés, navigáció vagy platformspecifikus logika még nincs. A korábbi Flutter-prototípus (napló-szerkesztő, `window_manager`) a `src/main.dart`-ban volt, a `8450c65` commitban látható; később eltávolítottuk.
 
-Még nincs mentés, bejegyzéslista, keresés vagy más platformos build. A mostani cél a Flutter UI és a projekt felépítésének kipróbálása.
+Build és futtatás:
 
-A `d_app/` mappa a `flutter create` alapértelmezett váza (platform-mappák, `lib/main.dart`). A `scripts/deploy.sh` ezt nem használja; a futtatott kód a `src/main.dart`. Hogy a `d_app/` a repóban maradjon-e, azt a felhasználó dönti el.
+```sh
+cd d_app
+flutter run -d linux
+```
+
+Ezt az állapotot itt nem tudtam Flutterrel ellenőrizni (a környezetben nincs Flutter SDK), ezért `flutter analyze` és build eredménye nincs megerősítve.
