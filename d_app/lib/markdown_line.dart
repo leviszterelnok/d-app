@@ -25,12 +25,11 @@ TextSpan renderMarkdownLine(String line, TextStyle base, ColorScheme cs) {
 
   final h = _heading.firstMatch(line);
   if (h != null) {
-    // a "# " jelölő eltűnik, a címsor nagyobb, vastagabb és kiemelt színű
+    // a "# " jelölő eltűnik, a címsor nagyobb és vastagabb
     text = h.group(2)!;
     style = base.copyWith(
       fontSize: (base.fontSize ?? 16) * headingScale(line),
       fontWeight: FontWeight.w700,
-      color: cs.primary,
     );
   } else {
     final b = _bullet.firstMatch(line);

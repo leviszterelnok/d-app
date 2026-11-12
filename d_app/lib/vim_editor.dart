@@ -304,9 +304,6 @@ class _VimEditorState extends State<VimEditor> {
       case "P":
         _paste(_row);
         break;
-      case "m":
-        _openMenu();
-        break;
       case "v":
         _mode = _Mode.visual;
         _anchor = _row;
