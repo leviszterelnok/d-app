@@ -6,22 +6,35 @@ import "package:flutter/material.dart";
 final _heading = RegExp(r"^(#{1,6})\s+(.*)$");
 final _bullet = RegExp(r"^(\s*)[-*]\s+(.*)$");
 final _inline = RegExp(r"\*\*(.+?)\*\*|\*(.+?)\*|`([^`]+)`");
+final _section = RegExp(r"^<section>(.*)</section>$");
 
-// Címsor-szint szerinti méretszorzó (nem címsornál 1).
+// Címsor-szint szerinti méretszorzó: # a legkisebb, ### a legnagyobb.
 double headingScale(String line) {
   final m = _heading.firstMatch(line);
   if (m == null) return 1;
   return switch (m.group(1)!.length) {
-    1 => 2.0,
-    2 => 1.6,
-    3 => 1.3,
-    _ => 1.1,
+    1 => 1.2,
+    2 => 1.4,
+    3 => 1.7,
+    _ => 1.0,
   };
 }
 
 TextSpan renderMarkdownLine(String line, TextStyle base, ColorScheme cs) {
   var text = line;
   var style = base;
+
+  // <section>Cím</section> sor: nagy, vastag szakaszcím
+  final sec = _section.firstMatch(line);
+  if (sec != null) {
+    return TextSpan(
+      text: sec.group(1),
+      style: base.copyWith(
+        fontSize: (base.fontSize ?? 16) * 1.5,
+        fontWeight: FontWeight.w700,
+      ),
+    );
+  }
 
   final h = _heading.firstMatch(line);
   if (h != null) {

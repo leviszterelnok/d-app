@@ -4,10 +4,7 @@ import "package:google_fonts/google_fonts.dart";
 
 import "markdown_line.dart";
 
-enum _Mode { normal, insert, visual, menu }
-
-const String _menuHint =
-    "1 H1  2 H2  3 H3  4 Félkövér  5 Dőlt  6 Kód  7 Lista";
+enum _Mode { normal, insert, visual }
 
 class VimEditor extends StatefulWidget {
   const VimEditor({super.key});
@@ -34,7 +31,6 @@ class _VimEditorState extends State<VimEditor> {
   int _pendingN = 1; // a függőben lévő parancs (d/y) darabszáma
   int? _anchor; // vizuális módban a kijelölés kezdősora
   List<String> _register = [];
-  _Mode _menuReturn = _Mode.normal; // markdown-menü után ide térünk vissza
 
   @override
   void initState() {
@@ -185,8 +181,6 @@ class _VimEditorState extends State<VimEditor> {
           _handleInsert(event);
         case _Mode.visual:
           _handleVisual(event);
-        case _Mode.menu:
-          _handleMenu(event);
         case _Mode.normal:
           _handleNormal(event);
       }
@@ -198,10 +192,6 @@ class _VimEditorState extends State<VimEditor> {
 
   void _handleInsert(KeyEvent event) {
     final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.slash && HardwareKeyboard.instance.isControlPressed) {
-      _openMenu();
-      return;
-    }
     if (key == LogicalKeyboardKey.escape) {
       _enterNormal();
     } else if (key == LogicalKeyboardKey.backspace) {
@@ -270,6 +260,8 @@ class _VimEditorState extends State<VimEditor> {
       _pending = "";
       if (p == "d" && ch == "d") _deleteLines(_row, last);
       if (p == "y" && ch == "y") _yankLines(_row, last);
+      if (p == "m" && ch == "s") _wrap("<section>", "</section>");
+      if (p == "m" && ch == "c") _insertCodeBlock();
       return;
     }
 
@@ -322,6 +314,9 @@ class _VimEditorState extends State<VimEditor> {
         _pending = "y";
         _pendingN = n;
         break;
+      case "m":
+        _pending = "m"; // ms: szakasz, mc: kódblokk
+        break;
       case "p":
         _paste(_row + 1);
         break;
@@ -358,58 +353,35 @@ class _VimEditorState extends State<VimEditor> {
     }
   }
 
-  // ---- markdown-menü ----
-
-  void _openMenu() {
-    _menuReturn = _mode;
-    _mode = _Mode.menu;
-  }
-
-  void _handleMenu(KeyEvent event) {
-    if (event.logicalKey == LogicalKeyboardKey.escape) {
-      _mode = _menuReturn;
-      return;
-    }
-    final ch = event.character;
-    if (ch == null) return;
-    switch (ch) {
-      case "1":
-        _prefixLine("# ");
-        break;
-      case "2":
-        _prefixLine("## ");
-        break;
-      case "3":
-        _prefixLine("### ");
-        break;
-      case "4":
-        _wrap("**", "**");
-        break;
-      case "5":
-        _wrap("*", "*");
-        break;
-      case "6":
-        _wrap("`", "`");
-        break;
-      case "7":
-        _prefixLine("- ");
-        break;
-      default:
-        return; // ismeretlen billentyű: a menü marad nyitva
-    }
-    // beszúrás után vissza beszúrás módba, hogy azonnal lehessen írni
-    _mode = _Mode.insert;
-  }
-
-  void _prefixLine(String p) {
-    _lines[_row] = p + _lines[_row];
-    _col += p.length;
-  }
+  // ---- beszúrás segédek (ms: szakasz, mc: kódblokk) ----
 
   void _wrap(String before, String after) {
     final s = _lines[_row];
     _lines[_row] = s.substring(0, _col) + before + after + s.substring(_col);
     _col += before.length;
+    _mode = _Mode.insert;
+  }
+
+  void _insertCodeBlock() {
+    _lines.insertAll(_row + 1, ["```", "", "```"]);
+    _row += 2;
+    _col = 0;
+    _mode = _Mode.insert;
+  }
+
+  // melyik sor van kódblokkban (a ``` sorok is, ezek jelzik a határt)
+  List<bool> _codeFlags() {
+    final flags = List<bool>.filled(_lines.length, false);
+    var open = false;
+    for (var i = 0; i < _lines.length; i++) {
+      if (_lines[i].trimLeft().startsWith("```")) {
+        flags[i] = true;
+        open = !open;
+      } else {
+        flags[i] = open;
+      }
+    }
+    return flags;
   }
 
   void _handleVisual(KeyEvent event) {
@@ -463,6 +435,7 @@ class _VimEditorState extends State<VimEditor> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final code = _codeFlags();
     return Focus(
       focusNode: _focus,
       onKeyEvent: _onKey,
@@ -474,7 +447,8 @@ class _VimEditorState extends State<VimEditor> {
             Expanded(
               child: ListView(
                 children: [
-                  for (var i = 0; i < _lines.length; i++) _buildRow(i, cs),
+                  for (var i = 0; i < _lines.length; i++)
+                    _buildRow(i, cs, code[i]),
                 ],
               ),
             ),
@@ -485,9 +459,14 @@ class _VimEditorState extends State<VimEditor> {
     );
   }
 
-  Widget _buildRow(int i, ColorScheme cs) {
+  Widget _buildRow(int i, ColorScheme cs, bool inCode) {
     final isCur = i == _row;
     final base = GoogleFonts.inter(
+      fontSize: _fontSize,
+      height: _lineHeight,
+      color: cs.onSurface,
+    );
+    final mono = GoogleFonts.jetBrainsMono(
       fontSize: _fontSize,
       height: _lineHeight,
       color: cs.onSurface,
@@ -516,13 +495,19 @@ class _VimEditorState extends State<VimEditor> {
           ),
         ),
         Expanded(
-          child: isCur
-              ? _buildCursorLine(base)
-              : Text.rich(
-                  renderMarkdownLine(_lines[i], base, cs),
-                  maxLines: 1,
-                  softWrap: false,
-                ),
+          child: Container(
+            color: inCode ? cs.surfaceContainerHighest : null,
+            padding: inCode ? const EdgeInsets.symmetric(horizontal: 8) : null,
+            child: isCur
+                ? _buildCursorLine(inCode ? mono : base)
+                : inCode
+                    ? Text(_lines[i], style: mono, maxLines: 1, softWrap: false)
+                    : Text.rich(
+                        renderMarkdownLine(_lines[i], base, cs),
+                        maxLines: 1,
+                        softWrap: false,
+                      ),
+          ),
         ),
       ],
     );
@@ -581,7 +566,6 @@ class _VimEditorState extends State<VimEditor> {
     final label = switch (_mode) {
       _Mode.insert => "INSERT",
       _Mode.visual => "VISUAL",
-      _Mode.menu => "MENU",
       _Mode.normal => "NORMAL",
     };
     final style = GoogleFonts.inter(fontSize: 12, color: cs.onSurface);
@@ -599,7 +583,7 @@ class _VimEditorState extends State<VimEditor> {
             ),
           ),
           const Spacer(),
-          Text(_mode == _Mode.menu ? _menuHint : _pending, style: style),
+          Text(_pending, style: style),
         ],
       ),
     );
