@@ -1,4 +1,5 @@
 import "package:flutter/material.dart";
+import "package:google_fonts/google_fonts.dart";
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
@@ -62,8 +63,7 @@ class _EditorFieldState extends State<EditorField> {
       expands: true,
       keyboardType: TextInputType.multiline,
       textAlignVertical: TextAlignVertical.top,
-      style: const TextStyle(
-        fontFamily: "sans-serif",
+      style: GoogleFonts.inter(
         fontSize: 16,
         height: 1.5,
       ),
