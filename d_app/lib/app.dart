@@ -38,8 +38,29 @@ class EditorPage extends StatelessWidget {
   }
 }
 
-class EditorField extends StatelessWidget {
+class EditorField extends StatefulWidget {
   const EditorField({super.key});
+
+  @override
+  State<EditorField> createState() => _EditorFieldState();
+}
+
+class _EditorFieldState extends State<EditorField> {
+  final FocusNode _focusNode = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focusNode.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -48,6 +69,8 @@ class EditorField extends StatelessWidget {
         border: Border(left: BorderSide(color: Colors.grey, width: 1)),
       ),
       child: TextField(
+        focusNode: _focusNode,
+        cursorColor: Colors.green,
         maxLines: null,
         expands: true,
         keyboardType: TextInputType.multiline,
