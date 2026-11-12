@@ -7,15 +7,31 @@ final _heading = RegExp(r"^(#{1,6})\s+(.*)$");
 final _bullet = RegExp(r"^(\s*)[-*]\s+(.*)$");
 final _inline = RegExp(r"\*\*(.+?)\*\*|\*(.+?)\*|`([^`]+)`");
 
+// Címsor-szint szerinti méretszorzó (nem címsornál 1).
+double headingScale(String line) {
+  final m = _heading.firstMatch(line);
+  if (m == null) return 1;
+  return switch (m.group(1)!.length) {
+    1 => 2.0,
+    2 => 1.6,
+    3 => 1.3,
+    _ => 1.1,
+  };
+}
+
 TextSpan renderMarkdownLine(String line, TextStyle base, ColorScheme cs) {
   var text = line;
   var style = base;
 
   final h = _heading.firstMatch(line);
   if (h != null) {
-    // a "# " jelölő eltűnik, a címsor vastagabb és kiemelt színű
+    // a "# " jelölő eltűnik, a címsor nagyobb, vastagabb és kiemelt színű
     text = h.group(2)!;
-    style = base.copyWith(fontWeight: FontWeight.w700, color: cs.primary);
+    style = base.copyWith(
+      fontSize: (base.fontSize ?? 16) * headingScale(line),
+      fontWeight: FontWeight.w700,
+      color: cs.primary,
+    );
   } else {
     final b = _bullet.firstMatch(line);
     if (b != null) {

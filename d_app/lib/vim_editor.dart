@@ -6,7 +6,8 @@ import "markdown_line.dart";
 
 enum _Mode { normal, insert, visual, menu }
 
-const String _menuHint = "1 Címsor  2 Félkövér  3 Dőlt  4 Kód  5 Lista";
+const String _menuHint =
+    "1 H1  2 H2  3 H3  4 Félkövér  5 Dőlt  6 Kód  7 Lista";
 
 class VimEditor extends StatefulWidget {
   const VimEditor({super.key});
@@ -22,7 +23,7 @@ class _VimEditorState extends State<VimEditor> {
   static const double _gutterWidth = 48;
 
   final FocusNode _focus = FocusNode();
-  final ScrollController _scroll = ScrollController();
+  final GlobalKey _cursorKey = GlobalKey(); // az aktuális sor, görgetéshez
 
   List<String> _lines = [""];
   int _row = 0;
@@ -44,7 +45,6 @@ class _VimEditorState extends State<VimEditor> {
   @override
   void dispose() {
     _focus.dispose();
-    _scroll.dispose();
     super.dispose();
   }
 
@@ -356,15 +356,21 @@ class _VimEditorState extends State<VimEditor> {
         _prefixLine("# ");
         break;
       case "2":
-        _wrap("**", "**");
+        _prefixLine("## ");
         break;
       case "3":
-        _wrap("*", "*");
+        _prefixLine("### ");
         break;
       case "4":
-        _wrap("`", "`");
+        _wrap("**", "**");
         break;
       case "5":
+        _wrap("*", "*");
+        break;
+      case "6":
+        _wrap("`", "`");
+        break;
+      case "7":
         _prefixLine("- ");
         break;
       default:
@@ -426,18 +432,8 @@ class _VimEditorState extends State<VimEditor> {
 
   void _ensureVisible() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scroll.hasClients) return;
-      final pos = _scroll.position;
-      final top = _row * _rowExtent;
-      double? target;
-      if (top < pos.pixels) {
-        target = top;
-      } else if (top + _rowExtent > pos.pixels + pos.viewportDimension) {
-        target = top + _rowExtent - pos.viewportDimension;
-      }
-      if (target != null) {
-        _scroll.jumpTo(target.clamp(0, pos.maxScrollExtent));
-      }
+      final ctx = _cursorKey.currentContext;
+      if (ctx != null) Scrollable.ensureVisible(ctx, duration: Duration.zero);
     });
   }
 
@@ -455,11 +451,10 @@ class _VimEditorState extends State<VimEditor> {
         child: Column(
           children: [
             Expanded(
-              child: ListView.builder(
-                controller: _scroll,
-                itemExtent: _rowExtent,
-                itemCount: _lines.length,
-                itemBuilder: (context, i) => _buildRow(i, cs),
+              child: ListView(
+                children: [
+                  for (var i = 0; i < _lines.length; i++) _buildRow(i, cs),
+                ],
               ),
             ),
             _buildStatusBar(cs),
@@ -511,13 +506,21 @@ class _VimEditorState extends State<VimEditor> {
       ],
     );
     return Container(
+      key: isCur ? _cursorKey : null,
       color: selected ? cs.primaryContainer : null,
       child: row,
     );
   }
 
-  Widget _buildCursorLine(TextStyle base) {
+  Widget _buildCursorLine(TextStyle baseStyle) {
     final s = _lines[_row];
+    final scale = headingScale(s);
+    final base = scale == 1
+        ? baseStyle
+        : baseStyle.copyWith(
+            fontSize: (baseStyle.fontSize ?? _fontSize) * scale,
+            fontWeight: FontWeight.w700,
+          );
     final col = _col.clamp(0, s.length);
     final normal = _mode != _Mode.insert;
     final hasChar = normal && col < s.length;
