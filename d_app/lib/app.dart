@@ -43,13 +43,23 @@ class EditorField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TextField(
-      maxLines: null,
-      expands: true,
-      keyboardType: TextInputType.multiline,
-      textAlignVertical: TextAlignVertical.top,
-      decoration: const InputDecoration(
-        border: OutlineInputBorder(borderRadius: BorderRadius.zero),
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(left: BorderSide(color: Colors.grey, width: 1)),
+      ),
+      child: TextField(
+        maxLines: null,
+        expands: true,
+        keyboardType: TextInputType.multiline,
+        textAlignVertical: TextAlignVertical.top,
+        decoration: const InputDecoration(
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          disabledBorder: InputBorder.none,
+          errorBorder: InputBorder.none,
+          focusedErrorBorder: InputBorder.none,
+        ),
       ),
     );
   }
