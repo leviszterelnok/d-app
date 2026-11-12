@@ -2,7 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:google_fonts/google_fonts.dart";
 
-enum _Mode { normal, insert }
+enum _Mode { normal, insert, visual }
 
 class VimEditor extends StatefulWidget {
   const VimEditor({super.key});
@@ -25,6 +25,8 @@ class _VimEditorState extends State<VimEditor> {
   int _col = 0;
   _Mode _mode = _Mode.normal;
   String _pending = "";
+  int? _anchor; // vizuális módban a kijelölés kezdősora
+  List<String> _register = [];
 
   @override
   void initState() {
@@ -101,14 +103,41 @@ class _VimEditorState extends State<VimEditor> {
     _lines[_row] = s.substring(0, _col) + s.substring(_col + 1);
   }
 
-  void _deleteLine() {
-    if (_lines.length == 1) {
-      _lines[0] = "";
-      _col = 0;
-      return;
+  void _deleteLines(int from, int to) {
+    _register = _lines.sublist(from, to + 1);
+    _lines.removeRange(from, to + 1);
+    if (_lines.isEmpty) _lines.add("");
+    _row = from;
+    _col = 0;
+  }
+
+  void _yankLines(int from, int to) {
+    _register = _lines.sublist(from, to + 1);
+  }
+
+  void _paste(int at) {
+    if (_register.isEmpty) return;
+    _lines.insertAll(at, _register);
+    _row = at;
+    _col = 0;
+  }
+
+  int _firstNonBlank() {
+    final s = _lines[_row];
+    var c = 0;
+    while (c < s.length && _isSpace(s[c])) {
+      c++;
     }
-    _lines.removeAt(_row);
-    if (_row >= _lines.length) _row = _lines.length - 1;
+    return c < s.length ? c : 0;
+  }
+
+  // vizuális mód kijelölés-tartománya (csak vizuálisban hívható)
+  int get _selFrom => _anchor! < _row ? _anchor! : _row;
+  int get _selTo => _anchor! > _row ? _anchor! : _row;
+
+  void _exitVisual() {
+    _mode = _Mode.normal;
+    _anchor = null;
   }
 
   // ---- szó mozgás (csak soron belül) ----
@@ -144,10 +173,13 @@ class _VimEditorState extends State<VimEditor> {
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     setState(() {
-      if (_mode == _Mode.insert) {
-        _handleInsert(event);
-      } else {
-        _handleNormal(event);
+      switch (_mode) {
+        case _Mode.insert:
+          _handleInsert(event);
+        case _Mode.visual:
+          _handleVisual(event);
+        case _Mode.normal:
+          _handleNormal(event);
       }
       _clamp();
     });
@@ -206,10 +238,12 @@ class _VimEditorState extends State<VimEditor> {
     final ch = event.character;
     if (ch == null || ch.isEmpty) return;
 
-    // kétkarakteres parancsok (jelenleg: dd)
-    if (_pending == "d") {
+    // kétkarakteres parancsok: dd, yy
+    if (_pending.isNotEmpty) {
+      final p = _pending;
       _pending = "";
-      if (ch == "d") _deleteLine();
+      if (p == "d" && ch == "d") _deleteLines(_row, _row);
+      if (p == "y" && ch == "y") _yankLines(_row, _row);
       return;
     }
 
@@ -244,8 +278,24 @@ class _VimEditorState extends State<VimEditor> {
       case "x":
         _deleteChar();
         break;
+      case "_":
+        _col = _firstNonBlank();
+        break;
       case "d":
         _pending = "d";
+        break;
+      case "y":
+        _pending = "y";
+        break;
+      case "p":
+        _paste(_row + 1);
+        break;
+      case "P":
+        _paste(_row);
+        break;
+      case "v":
+        _mode = _Mode.visual;
+        _anchor = _row;
         break;
       case "i":
         _enterInsert();
@@ -269,6 +319,45 @@ class _VimEditorState extends State<VimEditor> {
         _lines.insert(_row, "");
         _col = 0;
         _enterInsert();
+        break;
+    }
+  }
+
+  void _handleVisual(KeyEvent event) {
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      _exitVisual();
+      return;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _row--;
+      return;
+    }
+    if (key == LogicalKeyboardKey.arrowDown) {
+      _row++;
+      return;
+    }
+
+    final ch = event.character;
+    if (ch == null || ch.isEmpty) return;
+
+    switch (ch) {
+      case "j":
+        _row++;
+        break;
+      case "k":
+        _row--;
+        break;
+      case "y":
+        _yankLines(_selFrom, _selTo);
+        _exitVisual();
+        break;
+      case "d":
+        _deleteLines(_selFrom, _selTo);
+        _exitVisual();
+        break;
+      case "v":
+        _exitVisual();
         break;
     }
   }
@@ -333,7 +422,8 @@ class _VimEditorState extends State<VimEditor> {
       fontWeight: isCur ? FontWeight.w700 : FontWeight.w400,
     );
 
-    return Row(
+    final selected = _mode == _Mode.visual && i >= _selFrom && i <= _selTo;
+    final row = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
@@ -354,12 +444,16 @@ class _VimEditorState extends State<VimEditor> {
         ),
       ],
     );
+    return Container(
+      color: selected ? cs.primaryContainer : null,
+      child: row,
+    );
   }
 
   Widget _buildCursorLine(TextStyle base) {
     final s = _lines[_row];
     final col = _col.clamp(0, s.length);
-    final normal = _mode == _Mode.normal;
+    final normal = _mode != _Mode.insert;
     final hasChar = normal && col < s.length;
 
     final before = s.substring(0, col);
@@ -394,7 +488,11 @@ class _VimEditorState extends State<VimEditor> {
   }
 
   Widget _buildStatusBar(ColorScheme cs) {
-    final label = _mode == _Mode.insert ? "INSERT" : "NORMAL";
+    final label = switch (_mode) {
+      _Mode.insert => "INSERT",
+      _Mode.visual => "VISUAL",
+      _Mode.normal => "NORMAL",
+    };
     final style = GoogleFonts.inter(fontSize: 12, color: cs.onSurface);
     return Container(
       height: 24,
