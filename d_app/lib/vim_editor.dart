@@ -2,7 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:google_fonts/google_fonts.dart";
 
-import "markdown_line.dart";
+import "section_line.dart";
 
 enum _Mode { normal, insert, visual }
 
@@ -503,7 +503,7 @@ class _VimEditorState extends State<VimEditor> {
                 : inCode
                     ? Text(_lines[i], style: mono, maxLines: 1, softWrap: false)
                     : Text.rich(
-                        renderMarkdownLine(_lines[i], base, cs),
+                        renderLine(_lines[i], base),
                         maxLines: 1,
                         softWrap: false,
                       ),
@@ -518,15 +518,8 @@ class _VimEditorState extends State<VimEditor> {
     );
   }
 
-  Widget _buildCursorLine(TextStyle baseStyle) {
+  Widget _buildCursorLine(TextStyle base) {
     final s = _lines[_row];
-    final scale = headingScale(s);
-    final base = scale == 1
-        ? baseStyle
-        : baseStyle.copyWith(
-            fontSize: (baseStyle.fontSize ?? _fontSize) * scale,
-            fontWeight: FontWeight.w700,
-          );
     final col = _col.clamp(0, s.length);
     final normal = _mode != _Mode.insert;
     final hasChar = normal && col < s.length;
