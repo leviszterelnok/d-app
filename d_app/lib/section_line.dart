@@ -1,8 +1,10 @@
 import "package:flutter/material.dart";
 
-final _section = RegExp(r"^<section>(.*)</section>$");
+// A <section> sor elején álló jelzés; a sor többi része a szakasz címe.
+// A záró </section> opcionális.
+final _section = RegExp(r"^<section>(.*?)(?:</section>)?$");
 
-// Nem aktuális sor megjelenítése. A <section>Cím</section> sor nagy, vastag
+// Nem aktuális sor megjelenítése. A <section>-nel kezdődő sor nagy, vastag
 // szakaszcímként jelenik meg, minden más sor változatlan szöveg.
 TextSpan renderLine(String line, TextStyle base) {
   final sec = _section.firstMatch(line);

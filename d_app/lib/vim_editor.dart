@@ -260,7 +260,7 @@ class _VimEditorState extends State<VimEditor> {
       _pending = "";
       if (p == "d" && ch == "d") _deleteLines(_row, last);
       if (p == "y" && ch == "y") _yankLines(_row, last);
-      if (p == "m" && ch == "s") _wrap("<section>", "</section>");
+      if (p == "m" && ch == "s") _wrap("<section>", "");
       if (p == "m" && ch == "c") _insertCodeBlock();
       return;
     }
