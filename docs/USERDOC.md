@@ -4,9 +4,10 @@ A D jelenleg egy kipróbálható naplóablak Linuxra.
 
 ## Most használható
 
-- Megnyit egy saját appablakot.
-- Megmutatja a mai dátumot.
+- Teljes képernyőn megnyílik.
 - Van benne egy nagy, többsoros mező, ahová lehet írni.
+- Balra sorszámok látszanak, az aktuális sor ki van emelve.
+- Gépelés közben a kurzor automatikusan látható marad.
 
 ## Ami még nincs benne
 
