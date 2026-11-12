@@ -4,7 +4,9 @@ import "package:google_fonts/google_fonts.dart";
 
 import "markdown_line.dart";
 
-enum _Mode { normal, insert, visual }
+enum _Mode { normal, insert, visual, menu }
+
+const String _menuHint = "1 Címsor  2 Félkövér  3 Dőlt  4 Kód  5 Lista";
 
 class VimEditor extends StatefulWidget {
   const VimEditor({super.key});
@@ -29,6 +31,7 @@ class _VimEditorState extends State<VimEditor> {
   String _pending = "";
   int? _anchor; // vizuális módban a kijelölés kezdősora
   List<String> _register = [];
+  _Mode _menuReturn = _Mode.normal; // markdown-menü után ide térünk vissza
 
   @override
   void initState() {
@@ -180,6 +183,8 @@ class _VimEditorState extends State<VimEditor> {
           _handleInsert(event);
         case _Mode.visual:
           _handleVisual(event);
+        case _Mode.menu:
+          _handleMenu(event);
         case _Mode.normal:
           _handleNormal(event);
       }
@@ -191,6 +196,10 @@ class _VimEditorState extends State<VimEditor> {
 
   void _handleInsert(KeyEvent event) {
     final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.slash && HardwareKeyboard.instance.isControlPressed) {
+      _openMenu();
+      return;
+    }
     if (key == LogicalKeyboardKey.escape) {
       _enterNormal();
     } else if (key == LogicalKeyboardKey.backspace) {
@@ -295,6 +304,9 @@ class _VimEditorState extends State<VimEditor> {
       case "P":
         _paste(_row);
         break;
+      case "m":
+        _openMenu();
+        break;
       case "v":
         _mode = _Mode.visual;
         _anchor = _row;
@@ -323,6 +335,54 @@ class _VimEditorState extends State<VimEditor> {
         _enterInsert();
         break;
     }
+  }
+
+  // ---- markdown-menü ----
+
+  void _openMenu() {
+    _menuReturn = _mode;
+    _mode = _Mode.menu;
+  }
+
+  void _handleMenu(KeyEvent event) {
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      _mode = _menuReturn;
+      return;
+    }
+    final ch = event.character;
+    if (ch == null) return;
+    switch (ch) {
+      case "1":
+        _prefixLine("# ");
+        break;
+      case "2":
+        _wrap("**", "**");
+        break;
+      case "3":
+        _wrap("*", "*");
+        break;
+      case "4":
+        _wrap("`", "`");
+        break;
+      case "5":
+        _prefixLine("- ");
+        break;
+      default:
+        return; // ismeretlen billentyű: a menü marad nyitva
+    }
+    // beszúrás után vissza beszúrás módba, hogy azonnal lehessen írni
+    _mode = _Mode.insert;
+  }
+
+  void _prefixLine(String p) {
+    _lines[_row] = p + _lines[_row];
+    _col += p.length;
+  }
+
+  void _wrap(String before, String after) {
+    final s = _lines[_row];
+    _lines[_row] = s.substring(0, _col) + before + after + s.substring(_col);
+    _col += before.length;
   }
 
   void _handleVisual(KeyEvent event) {
@@ -497,6 +557,7 @@ class _VimEditorState extends State<VimEditor> {
     final label = switch (_mode) {
       _Mode.insert => "INSERT",
       _Mode.visual => "VISUAL",
+      _Mode.menu => "MENU",
       _Mode.normal => "NORMAL",
     };
     final style = GoogleFonts.inter(fontSize: 12, color: cs.onSurface);
@@ -514,7 +575,7 @@ class _VimEditorState extends State<VimEditor> {
             ),
           ),
           const Spacer(),
-          Text(_pending, style: style),
+          Text(_mode == _Mode.menu ? _menuHint : _pending, style: style),
         ],
       ),
     );
