@@ -44,18 +44,17 @@ if ! command -v flutter >/dev/null 2>&1; then
   exit 1
 fi
 
-if [[ ! -f "$app/pubspec.yaml" ]]; then
-  printf 'Nincs app/ Flutter-projekt, létrehozom (linux, android)...\n'
+if [[ ! -d "$app/linux" ]]; then
+  printf 'Nincs app/ platform-váz, létrehozom (linux, android)...\n'
   mkdir -p "$app"
   (cd "$app" && flutter create --platforms=linux,android --project-name d_app .)
 fi
 
-cd "$app"
+# A függőségek forrása a gyökér pubspec.yaml (ezt látja a dartls is).
+# Az app/pubspec.yaml ebből másolódik, ezért kézzel ne szerkeszd.
+cp "$root/pubspec.yaml" "$app/pubspec.yaml"
 
-# A window_manager a teljes képernyős ablakhoz kell (Flutter-oldali, nem a runner).
-if ! grep -q '^  window_manager:' pubspec.yaml; then
-  flutter pub add window_manager
-fi
+cd "$app"
 
 # A pub get csak akkor fut, ha a pubspec.yaml vagy a pubspec.lock változott.
 pub_hash="$({ cat pubspec.yaml; cat pubspec.lock 2>/dev/null || true; } | sha256sum)"
