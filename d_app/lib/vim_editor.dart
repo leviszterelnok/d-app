@@ -1,0 +1,418 @@
+import "package:flutter/material.dart";
+import "package:flutter/services.dart";
+import "package:google_fonts/google_fonts.dart";
+
+enum _Mode { normal, insert }
+
+class VimEditor extends StatefulWidget {
+  const VimEditor({super.key});
+
+  @override
+  State<VimEditor> createState() => _VimEditorState();
+}
+
+class _VimEditorState extends State<VimEditor> {
+  static const double _fontSize = 16;
+  static const double _lineHeight = 1.5;
+  static const double _rowExtent = _fontSize * _lineHeight;
+  static const double _gutterWidth = 48;
+
+  final FocusNode _focus = FocusNode();
+  final ScrollController _scroll = ScrollController();
+
+  List<String> _lines = [""];
+  int _row = 0;
+  int _col = 0;
+  _Mode _mode = _Mode.normal;
+  String _pending = "";
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  // ---- állapot segédek ----
+
+  int get _maxCol {
+    final len = _lines[_row].length;
+    if (_mode == _Mode.insert) return len;
+    return len == 0 ? 0 : len - 1;
+  }
+
+  void _clamp() {
+    _row = _row.clamp(0, _lines.length - 1);
+    _col = _col.clamp(0, _maxCol);
+  }
+
+  void _enterInsert([int? col]) {
+    _mode = _Mode.insert;
+    if (col != null) _col = col;
+  }
+
+  void _enterNormal() {
+    _mode = _Mode.normal;
+    _pending = "";
+    if (_col > 0) _col--;
+  }
+
+  // ---- szerkesztés ----
+
+  void _insertText(String t) {
+    final s = _lines[_row];
+    _lines[_row] = s.substring(0, _col) + t + s.substring(_col);
+    _col += t.length;
+  }
+
+  void _newline() {
+    final s = _lines[_row];
+    _lines[_row] = s.substring(0, _col);
+    _lines.insert(_row + 1, s.substring(_col));
+    _row++;
+    _col = 0;
+  }
+
+  void _backspace() {
+    if (_col > 0) {
+      final s = _lines[_row];
+      _lines[_row] = s.substring(0, _col - 1) + s.substring(_col);
+      _col--;
+    } else if (_row > 0) {
+      final prev = _lines[_row - 1];
+      _lines[_row - 1] = prev + _lines[_row];
+      _lines.removeAt(_row);
+      _row--;
+      _col = prev.length;
+    }
+  }
+
+  void _deleteChar() {
+    final s = _lines[_row];
+    if (s.isEmpty) return;
+    _lines[_row] = s.substring(0, _col) + s.substring(_col + 1);
+  }
+
+  void _deleteLine() {
+    if (_lines.length == 1) {
+      _lines[0] = "";
+      _col = 0;
+      return;
+    }
+    _lines.removeAt(_row);
+    if (_row >= _lines.length) _row = _lines.length - 1;
+  }
+
+  // ---- szó mozgás (csak soron belül) ----
+
+  bool _isSpace(String c) => c == " " || c == "\t";
+
+  void _wordForward() {
+    final s = _lines[_row];
+    var c = _col;
+    while (c < s.length && !_isSpace(s[c])) {
+      c++;
+    }
+    while (c < s.length && _isSpace(s[c])) {
+      c++;
+    }
+    _col = c;
+  }
+
+  void _wordBack() {
+    final s = _lines[_row];
+    var c = _col - 1;
+    while (c > 0 && _isSpace(s[c])) {
+      c--;
+    }
+    while (c > 0 && !_isSpace(s[c - 1])) {
+      c--;
+    }
+    _col = c < 0 ? 0 : c;
+  }
+
+  // ---- billentyű kezelés ----
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    setState(() {
+      if (_mode == _Mode.insert) {
+        _handleInsert(event);
+      } else {
+        _handleNormal(event);
+      }
+      _clamp();
+    });
+    _ensureVisible();
+    return KeyEventResult.handled;
+  }
+
+  void _handleInsert(KeyEvent event) {
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      _enterNormal();
+    } else if (key == LogicalKeyboardKey.backspace) {
+      _backspace();
+    } else if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      _newline();
+    } else if (key == LogicalKeyboardKey.arrowLeft) {
+      _col--;
+    } else if (key == LogicalKeyboardKey.arrowRight) {
+      _col++;
+    } else if (key == LogicalKeyboardKey.arrowUp) {
+      _row--;
+    } else if (key == LogicalKeyboardKey.arrowDown) {
+      _row++;
+    } else {
+      final ch = event.character;
+      if (ch != null && ch.isNotEmpty && ch.codeUnitAt(0) >= 0x20) {
+        _insertText(ch);
+      }
+    }
+  }
+
+  void _handleNormal(KeyEvent event) {
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      _col--;
+      return;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      _col++;
+      return;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _row--;
+      return;
+    }
+    if (key == LogicalKeyboardKey.arrowDown) {
+      _row++;
+      return;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      _pending = "";
+      return;
+    }
+
+    final ch = event.character;
+    if (ch == null || ch.isEmpty) return;
+
+    // kétkarakteres parancsok (jelenleg: dd)
+    if (_pending == "d") {
+      _pending = "";
+      if (ch == "d") _deleteLine();
+      return;
+    }
+
+    switch (ch) {
+      case "h":
+        _col--;
+        break;
+      case "l":
+        _col++;
+        break;
+      case "j":
+        _row++;
+        break;
+      case "k":
+        _row--;
+        break;
+      case "0":
+        _col = 0;
+        break;
+      case "\$":
+        _col = _lines[_row].length;
+        break;
+      case "w":
+        _wordForward();
+        break;
+      case "b":
+        _wordBack();
+        break;
+      case "G":
+        _row = _lines.length - 1;
+        break;
+      case "x":
+        _deleteChar();
+        break;
+      case "d":
+        _pending = "d";
+        break;
+      case "i":
+        _enterInsert();
+        break;
+      case "a":
+        _enterInsert(_col + 1);
+        break;
+      case "A":
+        _enterInsert(_lines[_row].length);
+        break;
+      case "I":
+        _enterInsert(0);
+        break;
+      case "o":
+        _lines.insert(_row + 1, "");
+        _row++;
+        _col = 0;
+        _enterInsert();
+        break;
+      case "O":
+        _lines.insert(_row, "");
+        _col = 0;
+        _enterInsert();
+        break;
+    }
+  }
+
+  void _ensureVisible() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) return;
+      final pos = _scroll.position;
+      final top = _row * _rowExtent;
+      double? target;
+      if (top < pos.pixels) {
+        target = top;
+      } else if (top + _rowExtent > pos.pixels + pos.viewportDimension) {
+        target = top + _rowExtent - pos.viewportDimension;
+      }
+      if (target != null) {
+        _scroll.jumpTo(target.clamp(0, pos.maxScrollExtent));
+      }
+    });
+  }
+
+  // ---- megjelenítés ----
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Focus(
+      focusNode: _focus,
+      onKeyEvent: _onKey,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _focus.requestFocus(),
+        child: Column(
+          children: [
+            Expanded(
+              child: ListView.builder(
+                controller: _scroll,
+                itemExtent: _rowExtent,
+                itemCount: _lines.length,
+                itemBuilder: (context, i) => _buildRow(i, cs),
+              ),
+            ),
+            _buildStatusBar(cs),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRow(int i, ColorScheme cs) {
+    final isCur = i == _row;
+    final base = GoogleFonts.inter(
+      fontSize: _fontSize,
+      height: _lineHeight,
+      color: cs.onSurface,
+    );
+    final num = isCur ? i + 1 : (i - _row).abs();
+    final gutterStyle = GoogleFonts.inter(
+      fontSize: _fontSize,
+      height: _lineHeight,
+      color: isCur ? cs.onSurface : cs.onSurfaceVariant,
+      fontWeight: isCur ? FontWeight.w700 : FontWeight.w400,
+    );
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: _gutterWidth,
+          child: Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Text(
+              "$num",
+              textAlign: TextAlign.right,
+              style: gutterStyle,
+            ),
+          ),
+        ),
+        Expanded(
+          child: isCur
+              ? _buildCursorLine(base)
+              : Text(_lines[i], style: base, maxLines: 1, softWrap: false),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCursorLine(TextStyle base) {
+    final s = _lines[_row];
+    final col = _col.clamp(0, s.length);
+    final normal = _mode == _Mode.normal;
+    final hasChar = normal && col < s.length;
+
+    final before = s.substring(0, col);
+    final after = s.substring(hasChar ? col + 1 : col);
+
+    final Widget cursor;
+    if (normal) {
+      // normál módban a teljes karakter a kurzor
+      cursor = Container(
+        color: Colors.green,
+        child: Text(
+          hasChar ? s[col] : " ",
+          style: base.copyWith(color: Colors.black),
+        ),
+      );
+    } else {
+      // beszúrás módban vékony függőleges vonal
+      cursor = Container(
+        width: 2,
+        height: _rowExtent,
+        color: Colors.green,
+      );
+    }
+
+    return Row(
+      children: [
+        Text(before, style: base, softWrap: false),
+        cursor,
+        Text(after, style: base, softWrap: false),
+      ],
+    );
+  }
+
+  Widget _buildStatusBar(ColorScheme cs) {
+    final label = _mode == _Mode.insert ? "INSERT" : "NORMAL";
+    final style = GoogleFonts.inter(fontSize: 12, color: cs.onSurface);
+    return Container(
+      height: 24,
+      color: cs.surfaceContainerHighest,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Row(
+        children: [
+          Text(
+            label,
+            style: style.copyWith(
+              fontWeight: FontWeight.w700,
+              color: Colors.green,
+            ),
+          ),
+          const Spacer(),
+          Text(_pending, style: style),
+        ],
+      ),
+    );
+  }
+}
