@@ -2,7 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:google_fonts/google_fonts.dart";
 
-import "section_line.dart";
+import "line_render.dart";
 
 enum _Mode { normal, insert, visual }
 
@@ -16,7 +16,6 @@ class VimEditor extends StatefulWidget {
 class _VimEditorState extends State<VimEditor> {
   static const double _fontSize = 16;
   static const double _lineHeight = 1.5;
-  static const double _rowExtent = _fontSize * _lineHeight;
   static const double _gutterWidth = 48;
 
   final FocusNode _focus = FocusNode();
@@ -262,6 +261,10 @@ class _VimEditorState extends State<VimEditor> {
       if (p == "y" && ch == "y") _yankLines(_row, last);
       if (p == "m" && ch == "s") _wrap("<section>", "");
       if (p == "m" && ch == "c") _insertCodeBlock();
+      if (p == "c" && ch == "w") _wrap("</c>", "");
+      if (p == "c" && colorKeys.containsKey(ch)) {
+        _wrap("<c:${colorKeys[ch]}>", "");
+      }
       return;
     }
 
@@ -316,6 +319,9 @@ class _VimEditorState extends State<VimEditor> {
         break;
       case "m":
         _pending = "m"; // ms: szakasz, mc: kódblokk
+        break;
+      case "c":
+        _pending = "c"; // cw: alapszín, c + színbillentyű: szín
         break;
       case "p":
         _paste(_row + 1);
@@ -436,6 +442,7 @@ class _VimEditorState extends State<VimEditor> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final code = _codeFlags();
+    final infos = analyzeLines(_lines);
     return Focus(
       focusNode: _focus,
       onKeyEvent: _onKey,
@@ -448,7 +455,7 @@ class _VimEditorState extends State<VimEditor> {
               child: ListView(
                 children: [
                   for (var i = 0; i < _lines.length; i++)
-                    _buildRow(i, cs, code[i]),
+                    _buildRow(i, cs, code[i], infos[i]),
                 ],
               ),
             ),
@@ -459,7 +466,7 @@ class _VimEditorState extends State<VimEditor> {
     );
   }
 
-  Widget _buildRow(int i, ColorScheme cs, bool inCode) {
+  Widget _buildRow(int i, ColorScheme cs, bool inCode, LineInfo info) {
     final isCur = i == _row;
     final base = GoogleFonts.inter(
       fontSize: _fontSize,
@@ -499,14 +506,15 @@ class _VimEditorState extends State<VimEditor> {
             color: inCode ? cs.surfaceContainerHighest : null,
             padding: inCode ? const EdgeInsets.symmetric(horizontal: 8) : null,
             child: isCur
-                ? _buildCursorLine(inCode ? mono : base)
-                : inCode
-                    ? Text(_lines[i], style: mono, maxLines: 1, softWrap: false)
-                    : Text.rich(
-                        renderLine(_lines[i], base),
-                        maxLines: 1,
-                        softWrap: false,
-                      ),
+                ? _buildCursorLine(inCode ? mono : base, info)
+                : Text.rich(
+                    buildLine(
+                      line: _lines[i],
+                      info: info,
+                      base: inCode ? mono : base,
+                      hideTags: true,
+                    ),
+                  ),
           ),
         ),
       ],
@@ -518,40 +526,43 @@ class _VimEditorState extends State<VimEditor> {
     );
   }
 
-  Widget _buildCursorLine(TextStyle base) {
+  Widget _buildCursorLine(TextStyle base, LineInfo info) {
     final s = _lines[_row];
     final col = _col.clamp(0, s.length);
     final normal = _mode != _Mode.insert;
-    final hasChar = normal && col < s.length;
 
-    final before = s.substring(0, col);
-    final after = s.substring(hasChar ? col + 1 : col);
-
+    // normál módban a teljes karakter zöld blokk, beszúrásban vékony vonal
     final Widget cursor;
     if (normal) {
-      // normál módban a teljes karakter a kurzor
+      final ch = col < s.length ? s[col] : " ";
+      final a = col < s.length
+          ? info.attrs[col]
+          : const CharAttr(null, false, false);
       cursor = Container(
         color: Colors.green,
         child: Text(
-          hasChar ? s[col] : " ",
-          style: base.copyWith(color: Colors.black),
+          ch,
+          style: attrStyle(base, a).copyWith(color: Colors.black),
         ),
       );
     } else {
-      // beszúrás módban vékony függőleges vonal
       cursor = Container(
         width: 2,
-        height: _rowExtent,
+        height: (base.fontSize ?? _fontSize) * (base.height ?? _lineHeight),
         color: Colors.green,
       );
     }
 
-    return Row(
-      children: [
-        Text(before, style: base, softWrap: false),
-        cursor,
-        Text(after, style: base, softWrap: false),
-      ],
+    return Text.rich(
+      buildLine(
+        line: s,
+        info: info,
+        base: base,
+        hideTags: false,
+        cursorAt: col,
+        cursorIsBlock: normal,
+        cursorWidget: cursor,
+      ),
     );
   }
 
