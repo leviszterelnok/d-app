@@ -23,17 +23,8 @@ class EditorPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            width: MediaQuery.sizeOf(context).width * 0.20,
-            child: const Column(),
-          ),
-          const Expanded(child: EditorField()),
-        ],
-      ),
+    return const Scaffold(
+      body: EditorField(),
     );
   }
 }
@@ -64,25 +55,26 @@ class _EditorFieldState extends State<EditorField> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        border: Border(left: BorderSide(color: Colors.grey, width: 1)),
+    return TextField(
+      focusNode: _focusNode,
+      cursorColor: Colors.green,
+      maxLines: null,
+      expands: true,
+      keyboardType: TextInputType.multiline,
+      textAlignVertical: TextAlignVertical.top,
+      style: const TextStyle(
+        fontFamily: "sans-serif",
+        fontSize: 16,
+        height: 1.5,
       ),
-      child: TextField(
-        focusNode: _focusNode,
-        cursorColor: Colors.green,
-        maxLines: null,
-        expands: true,
-        keyboardType: TextInputType.multiline,
-        textAlignVertical: TextAlignVertical.top,
-        decoration: const InputDecoration(
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-          disabledBorder: InputBorder.none,
-          errorBorder: InputBorder.none,
-          focusedErrorBorder: InputBorder.none,
-        ),
+      decoration: const InputDecoration(
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        disabledBorder: InputBorder.none,
+        errorBorder: InputBorder.none,
+        focusedErrorBorder: InputBorder.none,
+        contentPadding: EdgeInsets.all(16),
       ),
     );
   }
