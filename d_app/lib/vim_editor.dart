@@ -2,6 +2,8 @@ import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:google_fonts/google_fonts.dart";
 
+import "markdown_line.dart";
+
 enum _Mode { normal, insert, visual }
 
 class VimEditor extends StatefulWidget {
@@ -440,7 +442,11 @@ class _VimEditorState extends State<VimEditor> {
         Expanded(
           child: isCur
               ? _buildCursorLine(base)
-              : Text(_lines[i], style: base, maxLines: 1, softWrap: false),
+              : Text.rich(
+                  renderMarkdownLine(_lines[i], base, cs),
+                  maxLines: 1,
+                  softWrap: false,
+                ),
         ),
       ],
     );
