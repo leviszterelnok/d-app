@@ -30,6 +30,8 @@ class _VimEditorState extends State<VimEditor> {
   int _col = 0;
   _Mode _mode = _Mode.normal;
   String _pending = "";
+  String _count = ""; // darabszám a parancs előtt (pl. 10h)
+  int _pendingN = 1; // a függőben lévő parancs (d/y) darabszáma
   int? _anchor; // vizuális módban a kijelölés kezdősora
   List<String> _register = [];
   _Mode _menuReturn = _Mode.normal; // markdown-menü után ide térünk vissza
@@ -243,33 +245,46 @@ class _VimEditorState extends State<VimEditor> {
     }
     if (key == LogicalKeyboardKey.escape) {
       _pending = "";
+      _count = "";
       return;
     }
 
     final ch = event.character;
     if (ch == null || ch.isEmpty) return;
 
+    // darabszám: 10h, 3j, 5dd ...
+    if (_pending.isEmpty &&
+        RegExp(r"^[0-9]$").hasMatch(ch) &&
+        !(ch == "0" && _count.isEmpty)) {
+      _count += ch;
+      return;
+    }
+    final given = _count.isNotEmpty;
+    final n = int.tryParse(_count) ?? 1;
+    _count = "";
+
     // kétkarakteres parancsok: dd, yy
     if (_pending.isNotEmpty) {
       final p = _pending;
+      final last = (_row + _pendingN - 1).clamp(0, _lines.length - 1);
       _pending = "";
-      if (p == "d" && ch == "d") _deleteLines(_row, _row);
-      if (p == "y" && ch == "y") _yankLines(_row, _row);
+      if (p == "d" && ch == "d") _deleteLines(_row, last);
+      if (p == "y" && ch == "y") _yankLines(_row, last);
       return;
     }
 
     switch (ch) {
       case "h":
-        _col--;
+        _col -= n;
         break;
       case "l":
-        _col++;
+        _col += n;
         break;
       case "j":
-        _row++;
+        _row += n;
         break;
       case "k":
-        _row--;
+        _row -= n;
         break;
       case "0":
         _col = 0;
@@ -278,25 +293,34 @@ class _VimEditorState extends State<VimEditor> {
         _col = _lines[_row].length;
         break;
       case "w":
-        _wordForward();
+        for (var i = 0; i < n; i++) {
+          _wordForward();
+        }
         break;
       case "b":
-        _wordBack();
+        for (var i = 0; i < n; i++) {
+          _wordBack();
+        }
         break;
       case "G":
-        _row = _lines.length - 1;
+        _row = given ? n - 1 : _lines.length - 1;
         break;
       case "x":
-        _deleteChar();
+        for (var i = 0; i < n; i++) {
+          _deleteChar();
+          _clamp();
+        }
         break;
       case "_":
         _col = _firstNonBlank();
         break;
       case "d":
         _pending = "d";
+        _pendingN = n;
         break;
       case "y":
         _pending = "y";
+        _pendingN = n;
         break;
       case "p":
         _paste(_row + 1);
