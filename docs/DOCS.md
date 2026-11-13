@@ -1,37 +1,90 @@
 # D — műszaki állapot
 
-Az app a `d_app/` mappában van: egy Flutter-projekt, billentyűzetes, vim-szerű szövegszerkesztővel.
+A D egy billentyűzetes, vim-szerű szövegszerkesztő Flutterben (Linux asztal). A kód a `d_app/` mappában van.
 
-- `d_app/lib/main.dart`: belépési pont, `MyApp` indítása.
-- `d_app/lib/app.dart`: `MaterialApp`, sötét téma; a főképernyő a `VimEditor`.
-- `d_app/lib/vim_editor.dart`: a szerkesztő: állapot, billentyűkezelés, megjelenítés, mq/mw, értesítések.
-- `d_app/lib/line_render.dart`: ideiglenesen kikapcsolva. A teljes tartalma (színek, régi `<section>` sorelemző) kommentben van, nincs importálva.
-- `d_app/pubspec.yaml`: név `d_app`, Flutter SDK, `cupertino_icons`, `flutter_lints`.
-- Platform-mappák: `android`, `ios`, `linux`, `macos`, `web`, `windows`.
+## Fájlok
+
+| Fájl | Tartalom |
+|---|---|
+| `d_app/lib/main.dart` | Belépési pont, `MyApp` indítása. |
+| `d_app/lib/app.dart` | `MaterialApp`, sötét téma (`blueGrey`), a főképernyő a `VimEditor`. `debugShowCheckedModeBanner: true`. |
+| `d_app/lib/config.dart` | Beállítások: `kPanelName` (a panel neve, alapból `QTask`), `kPanelBaseRows` (alap sorszám, 5), `kPanelBelow` (fókuszban a kijelöléstől lefelé látszó elemek száma, 4). |
+| `d_app/lib/vim_editor.dart` | A teljes szerkesztő: állapot, billentyűkezelés, megjelenítés, QTask panel, értesítések. Körülbelül 1000 sor. |
+| `d_app/lib/line_render.dart` | Ideiglenesen kikapcsolva. A teljes tartalma (színek, `<section>` sorelemző) kommentben van, nincs importálva. |
+| `d_app/test/widget_test.dart` | Smoke teszt: a `MyApp` a `VimEditor`-t mutatja. |
+
+Platform-mappák: `android`, `ios`, `linux`, `macos`, `web`, `windows`. Függőségek: `google_fonts`, `cupertino_icons`.
 
 ## Állapot a kódban
 
-- Sorok: `_lines` (szöveg) és `_sec` (szekció-jelölő) párhuzamos lista. A szekció nincs a szövegben. Üres sorból a jelölés megszűnik (`_syncSections`).
-- Sorműveletek csak `_insertLine` / `_removeLines` segédeken át, hogy a két lista hossza egyezzen. Yank/paste a jelölést is viszi (`_regSec`).
-- mq: `_mq` (`_MqItem`: név, alap szöveg), a legrégebbi van elöl; az mw a legfrissebbet mutatja felül. Azonos név cseréli a régit.
-- mq beviteli mód: `_mqInput`, `_mqBuf`. A bevitt szöveg a kurzornál, kékes háttérrel jelenik meg, nem kerül a sorokba.
-- mw: `_mwOpen` (látszik), `_mwFocus` (a kurzor benne van; ilyenkor a szöveg kurzora rejtve), `_mwSel` (kijelölés a megjelenítési sorrendben).
-- A szerkesztő jobb széle mw nyitva 276 px-szel szűkebb, hogy a szöveg ne menjen az ablak alá.
-- Értesítések: `_notes`, 1.5 mp után törlődnek.
-- Színek: `line_render.dart` és a `vim_editor.dart` színes részei kommentben, nincs használva.
+**Sorok és szekciók**
+- `_lines` (szöveg) és `_sec` (szekció-jelölő) párhuzamos lista. A szekció nincs a szövegben.
+- Sor-műveletek csak `_insertLine` / `_removeLines` segédeken át, hogy a két lista hossza egyezzen.
+- Yank és paste a szekció-jelölést is viszi (`_register`, `_regSec`).
+- `_syncSections`: üres sorból a szekció megszűnik.
 
-A régi Flutter-prototípus (`window_manager`) a `8450c65` commitban látható, később eltávolítottuk.
+**Módok**
+- `_mode`: `normal`, `insert`, `visual`.
+- `_mqInput` + `_mqBuf` + `_mqPos`: INPUT mód (beírt szöveg, kurzorpozíció).
+- `_mwOpen` (panel látszik), `_mwFocus` (a fókusz a panelen van), `_mwSel` (kijelölt elem).
 
-Build és futtatás:
+**QTask panel**
+- `_mq`: `_MqItem` lista (név, alap szöveg). Az új elem a lista végére kerül; a panel a legfrissebbet mutatja felül.
+- Azonos nevű elem cseréli a régit.
+- Megjelenítés (`_buildMw`): sorszám, név (fehér, félkövér), alap szöveg (szürke). Kijelölve: zöld blokk, fehér szöveg, lekerekített sarkok.
+- Méret: fókuszban a kijelöléstől lefelé `kPanelBelow` elem látszik, a növekedés a lista végén megáll. Fókusz nélkül `kPanelBaseRows` (5) sor.
+- Üres állapot: középen „Nincsen még QTask”.
+- A panel a jobb alsó sarokban lebeg a szerkesztő fölött, a szerkesztő szélessége nem változik.
+- Tördelés: a panel alá eső sorok (az alap 5 soros rész alatt) a panel bal széléig törnek (`_narrowRows`, `_updateNarrowRows`). A panel felfelé növesztett része nem befolyásolja a tördelést.
+
+**Értesítések**
+- `_notes`, jobb felső sarok, 1,5 másodperc után törlődnek.
+
+**Görgetés**
+- `_rowKeys`: soronkénti kulcs. A `_ensureVisible` a kurzortól 5 sorra fel és le is görget (vim `scrolloff=5`).
+
+## Billentyűk
+
+**Normál mód**
+- Mozgás: `h j k l`, nyilak, `0`, `$`, `_`, `w`, `b`, `G`; darabszám elé (`10j`).
+- Szerkesztés: `x`, `dd`, `yy`, `p`, `P`, `o`, `O`, `i`, `a`, `A`, `I`.
+- `v`: vizuális (sor) kijelölés, `j`/`k`, `y`, `d`, `v` vagy `Esc` kilép.
+- `ms`: a sor szövege lesz a szekció neve. Ha a fölötte lévő sor nem üres, a szekció elé üres sor kerül. A kurzor a szekció alatti sorba ugrik (ha nincs, létrejön). Ha van azonos nevű QTask elem, az alap szövege a szekció alá kerül, a kurzor annak a végére.
+- `mc`: kódblokk (` ``` ` sorok közé).
+- `mq`: INPUT mód, lásd lent.
+- `mw`: a QTask panel. Ha zárva van, megnyitja és fókuszba viszi; ha nyitva van, de a szövegben vagy, a fókuszt a panelre viszi; ha a panelen vagy, bezárja.
+
+**INPUT mód (`mq`)**
+- Formátum: `Szekciónév: alap szöveg`. A név kötelező, az alap szöveg nem.
+- A beírt szöveg a jelenlegi karakter után kezdődik, erős kék háttéren (halvány kék, `0xFF1E3A8A`).
+- A kurzor üres mezőnél kék, gépelés közben fehér.
+- Bal/jobb nyilak: mozgás a beírt szövegben. Backspace: törlés a kurzor előtt.
+- `Enter`: mentés a QTask panelbe. `Esc`: elvetés.
+- Üres mezőnél nem menthető, a név üres marad: értesítés „Szekció név kötelező”.
+
+**VIEW mód (QTask panel fókuszban)**
+- `j` / `k` vagy nyilak: kijelölés le-fel.
+- `d`: a kijelölt elem törlése.
+- `Enter`: a kijelölt elem beszúrása szekcióként a kurzor sorába (ha az üres) vagy a kurzor fölé (ha nem), az `ms` szabályai szerint.
+- `Esc`: fókusz vissza a szövegre; a panel nyitva marad.
+- `m` `w`: bezárja a panelt.
+
+**Státuszsor**
+- Bal: mód (`NORMAL`, `INSERT`, `VISUAL`, `INPUT`, `VIEW`). Jobb: függő parancs, és a panel neve (`kPanelName`).
+
+## Build és futtatás
 
 ```sh
 cd d_app
 flutter run -d linux
 ```
 
-## Nincs még / ismert
+## Ismert hiányosságok
 
-- Mentés, fájlkezelés, napló- és feladatfunkció.
-- Mobil: a kód jelenleg mobilon is a vim-parancsokat használja. Terv: mobilon sima szövegszerkesztő, vim-parancsok nélkül (még nincs megvalósítva).
-- Nem fordítottam és nem futtattam (a környezetben nincs Flutter SDK), `flutter analyze` nincs megerősítve.
-- `d_app/test/widget_test.dart` még a régi számláló-tesztet tartalmazza, a jelenlegi appra nem illik.
+- Mentés, fájlkezelés, napló- és feladatfunkció nincs.
+- Mobilon a kód jelenleg a vim-parancsokat használja; mobilra külön, egyszerű szövegszerkesztő a terv, még nincs megvalósítva.
+- A kódot ebben a munkakörnyezetben nem tudtuk lefordítani (nincs Flutter SDK), a működést a felhasználó tesztelte.
+- Egy másik gépen (asztali Linux) a fekete ablakos hiba fennállt egy korábbi állapotban; a laptopon működött. Az ok nincs tisztázva.
+- Egy QTask-sor hosszú szövege elipszissel csonkolódik (nincs többsoros tördelés a panelben).
+- A szerkesztő betűtípusa arányos (Inter), a kódblokk monospace (JetBrains Mono).
+- A `test/widget_test.dart` az aktuális appot ellenőrzi, de a szerkesztő `google_fonts`-ot használ, ami futtatáskor hálózatot kérhet.
