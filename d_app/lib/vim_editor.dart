@@ -920,30 +920,26 @@ class _VimEditorState extends State<VimEditor> {
   }
 
   // mw ablak: a vázlatok, legfrissebb felül; a név fehér félkövér, az alap szöveg szürke
+  // QTask panel: legalább kPanelBaseRows sor magas, a kijelölésig felfelé nő
   Widget _buildMw(ColorScheme cs) {
     final list = _mwList;
     final style = GoogleFonts.inter(fontSize: 14, height: 1.4);
-    // alapból kPanelBaseRows sor; lefelé lépve a kijelölés sorai is látszanak
-    // (a panel felfelé nő, a legfelső elem helyben marad)
-    var rows = kPanelBaseRows;
-    if (rows > list.length) rows = list.length;
-    if (_mwSel + 1 > rows) rows = _mwSel + 1;
-    if (rows > list.length) rows = list.length;
+    const rowH = 28.0;
+    final rows = _mwSel + 1 > kPanelBaseRows ? _mwSel + 1 : kPanelBaseRows;
+    final shown = list.length < rows ? list.length : rows;
     return Material(
       key: _mwPanelKey,
       elevation: 6,
       color: cs.surfaceContainerHigh,
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        // egy elem kb. 28 px; ha nem fér ki, a képernyő tetejéig görgethető
         width: 260,
-        height: rows * 28.0 + 12,
+        height: rows * rowH + 12,
         padding: const EdgeInsets.all(6),
         child: list.isEmpty
-            ? Padding(
-                padding: const EdgeInsets.all(6),
+            ? Center(
                 child: Text(
-                  "nincs mq elem",
+                  "Nincsen még $kPanelName",
                   style: style.copyWith(color: Colors.grey),
                 ),
               )
@@ -951,42 +947,59 @@ class _VimEditorState extends State<VimEditor> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (var i = 0; i < list.length; i++)
+                    for (var i = 0; i < shown; i++)
                       Container(
                         key: _mwFocus && i == _mwSel ? _mwKey : null,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 4,
-                        ),
-                        // a kijelölt elem zöld blokk, mint a kurzor, a panel sarkaival
+                        height: rowH,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        alignment: Alignment.centerLeft,
                         decoration: _mwFocus && i == _mwSel
                             ? BoxDecoration(
                                 color: Colors.green,
                                 borderRadius: BorderRadius.circular(8),
                               )
                             : null,
-                        child: Text.rich(
-                          TextSpan(
-                            style: style,
-                            children: [
-                              TextSpan(
-                                text: list[i].name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 22,
+                              child: Text(
+                                "${i + 1}",
+                                style: style.copyWith(
+                                  fontSize: 11,
+                                  color: _mwFocus && i == _mwSel
+                                      ? Colors.white70
+                                      : Colors.grey,
                                 ),
                               ),
-                              if (list[i].base.isNotEmpty)
+                            ),
+                            Expanded(
+                              child: Text.rich(
                                 TextSpan(
-                                  text: ": ${list[i].base}",
-                                  style: TextStyle(
-                                    color: _mwFocus && i == _mwSel
-                                        ? Colors.white
-                                        : Colors.grey,
-                                  ),
+                                  style: style,
+                                  children: [
+                                    TextSpan(
+                                      text: list[i].name,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    if (list[i].base.isNotEmpty)
+                                      TextSpan(
+                                        text: ": ${list[i].base}",
+                                        style: TextStyle(
+                                          color: _mwFocus && i == _mwSel
+                                              ? Colors.white
+                                              : Colors.grey,
+                                        ),
+                                      ),
+                                  ],
                                 ),
-                            ],
-                          ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                   ],
