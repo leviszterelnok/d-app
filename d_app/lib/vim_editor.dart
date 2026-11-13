@@ -935,29 +935,28 @@ class _VimEditorState extends State<VimEditor> {
                           horizontal: 6,
                           vertical: 4,
                         ),
-                        // a kijelölt elem zöld blokk, mint a kurzor
-                        color: _mwFocus && i == _mwSel ? Colors.green : null,
+                        // a kijelölt elem zöld blokk, mint a kurzor, a panel sarkaival
+                        decoration: _mwFocus && i == _mwSel
+                            ? BoxDecoration(
+                                color: Colors.green,
+                                borderRadius: BorderRadius.circular(8),
+                              )
+                            : null,
                         child: Text.rich(
                           TextSpan(
                             style: style,
                             children: [
                               TextSpan(
                                 text: list[i].name,
-                                style: TextStyle(
+                                style: const TextStyle(
                                   fontWeight: FontWeight.w700,
-                                  color: _mwFocus && i == _mwSel
-                                      ? Colors.black
-                                      : Colors.white,
+                                  color: Colors.white,
                                 ),
                               ),
                               if (list[i].base.isNotEmpty)
                                 TextSpan(
                                   text: ": ${list[i].base}",
-                                  style: TextStyle(
-                                    color: _mwFocus && i == _mwSel
-                                        ? Colors.black
-                                        : Colors.grey,
-                                  ),
+                                  style: const TextStyle(color: Colors.grey),
                                 ),
                             ],
                           ),
