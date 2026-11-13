@@ -51,6 +51,7 @@ class _VimEditorState extends State<VimEditor> {
   final List<_MqItem> _mq = []; // a legrégebbi van elöl
   bool _mqInput = false; // mq beviteli mód
   String _mqBuf = "";
+  int _mqPos = 0; // a kurzor helye a beírt szövegben
   bool _mwOpen = false; // mw ablak látszik
   bool _mwFocus = false; // a kurzor az mw-ben van (a szöveg kurzora ilyenkor rejtve)
   int _mwSel = 0; // kijelölt elem a megjelenítési sorrendben (0 = legfrissebb)
@@ -580,6 +581,7 @@ class _VimEditorState extends State<VimEditor> {
   void _startMq() {
     _mqInput = true;
     _mqBuf = "";
+    _mqPos = 0;
   }
 
   void _handleMq(KeyEvent event) {
@@ -594,15 +596,25 @@ class _VimEditorState extends State<VimEditor> {
       _mqSubmit();
       return;
     }
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      _mqPos = (_mqPos - 1).clamp(0, _mqBuf.length);
+      return;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      _mqPos = (_mqPos + 1).clamp(0, _mqBuf.length);
+      return;
+    }
     if (key == LogicalKeyboardKey.backspace) {
-      if (_mqBuf.isNotEmpty) {
-        _mqBuf = _mqBuf.substring(0, _mqBuf.length - 1);
+      if (_mqPos > 0) {
+        _mqBuf = _mqBuf.substring(0, _mqPos - 1) + _mqBuf.substring(_mqPos);
+        _mqPos--;
       }
       return;
     }
     final ch = event.character;
     if (ch != null && ch.isNotEmpty && ch.codeUnitAt(0) >= 0x20) {
-      _mqBuf += ch;
+      _mqBuf = _mqBuf.substring(0, _mqPos) + ch + _mqBuf.substring(_mqPos);
+      _mqPos += ch.length;
     }
   }
 
@@ -844,15 +856,22 @@ class _VimEditorState extends State<VimEditor> {
     if (_mqInput) {
       // a beírt szöveg a jelenlegi karakter UTÁN kezdődik
       final split = col < s.length ? col + 1 : col;
+      final p = _mqPos.clamp(0, _mqBuf.length);
+      // üres mezőnél kék, gépelés közben fehér kurzor
+      final caret = Container(
+        width: 2,
+        height: (base.fontSize ?? _fontSize) * (base.height ?? _lineHeight),
+        color: _mqBuf.isEmpty ? Colors.blue : Colors.white,
+      );
+      // az egész beírt szöveg erős kék háttéren, mint a kurzor
+      final hl = base.copyWith(backgroundColor: Colors.blue, color: Colors.white);
       return Text.rich(
         TextSpan(
           children: [
             TextSpan(text: s.substring(0, split), style: base),
-            TextSpan(
-              text: _mqBuf,
-              style: base.copyWith(backgroundColor: const Color(0xFF1E3A8A)),
-            ),
-            WidgetSpan(alignment: PlaceholderAlignment.middle, child: bar),
+            TextSpan(text: _mqBuf.substring(0, p), style: hl),
+            WidgetSpan(alignment: PlaceholderAlignment.middle, child: caret),
+            TextSpan(text: _mqBuf.substring(p), style: hl),
             TextSpan(text: s.substring(split), style: base),
           ],
         ),
