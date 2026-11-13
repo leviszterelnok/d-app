@@ -721,15 +721,12 @@ class _VimEditorState extends State<VimEditor> {
             Column(
               children: [
                 Expanded(
-                  // mw nyitva: a szöveg az ablak széléig tördelődik, nem megy alá
-                  child: Padding(
-                    padding: EdgeInsets.only(right: _mwOpen ? 276 : 0),
-                    child: ListView(
-                      children: [
-                        for (var i = 0; i < _lines.length; i++)
-                          _buildRow(i, cs, code[i]),
-                      ],
-                    ),
+                  // a szerkesztő teljes szélességű marad, az mw panel fölötte lebeg
+                  child: ListView(
+                    children: [
+                      for (var i = 0; i < _lines.length; i++)
+                        _buildRow(i, cs, code[i]),
+                    ],
                   ),
                 ),
                 _buildStatusBar(cs),
