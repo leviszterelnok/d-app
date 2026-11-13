@@ -33,7 +33,7 @@ class _VimEditorState extends State<VimEditor> {
   static const double _gutterWidth = 48;
 
   final FocusNode _focus = FocusNode();
-  final GlobalKey _cursorKey = GlobalKey(); // az aktuális sor, görgetéshez
+  final List<GlobalKey> _rowKeys = []; // soronkénti kulcs, görgetéshez
 
   List<String> _lines = [""];
   List<bool> _sec = [false]; // szekció-jelölő soronként, a szövegen kívül
@@ -494,10 +494,22 @@ class _VimEditorState extends State<VimEditor> {
     }
   }
 
+  GlobalKey _keyFor(int i) {
+    while (_rowKeys.length <= i) {
+      _rowKeys.add(GlobalKey());
+    }
+    return _rowKeys[i];
+  }
+
+  // scrolloff = 5: a kurzortól 5 sorral fölfelé és lefelé is látszania kell a sornak
   void _ensureVisible() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final ctx = _cursorKey.currentContext;
-      if (ctx != null) Scrollable.ensureVisible(ctx, duration: Duration.zero);
+      const margin = 5;
+      for (final r in [_row - margin, _row + margin]) {
+        final i = r.clamp(0, _lines.length - 1);
+        final ctx = _keyFor(i).currentContext;
+        if (ctx != null) Scrollable.ensureVisible(ctx, duration: Duration.zero);
+      }
       final mctx = _mwKey.currentContext;
       if (_mwFocus && mctx != null) {
         Scrollable.ensureVisible(mctx, duration: Duration.zero);
@@ -510,11 +522,11 @@ class _VimEditorState extends State<VimEditor> {
   // A sor szövege lesz a szekció neve. Ha van ugyanilyen nevű mq elem, az
   // törlődik, és az alap szövege a sor alá kerül. A kurzor egy sorral lejjebb
   // ugrik (az alap szöveg végére, ha volt); ha nincs sor alatta, újat nyit.
-  void _makeSection(int row) {
+  void _makeSection(int row, {bool blankAbove = true}) {
     final name = _lines[row].trim();
     if (name.isEmpty) return;
     // ha a fölötte lévő sor nem üres, a szekció elé üres sor kerül
-    if (row > 0 && _lines[row - 1].trim().isNotEmpty) {
+    if (blankAbove && row > 0 && _lines[row - 1].trim().isNotEmpty) {
       _insertLine(row, "");
       row++;
     }
@@ -621,8 +633,13 @@ class _VimEditorState extends State<VimEditor> {
     _mwSel = _mwSel.clamp(0, _mq.length - 1);
     final name = _mwList[_mwSel].name;
     _mwFocus = false;
-    _insertLine(_row, name);
-    _makeSection(_row);
+    // üres kurzorsorba kerül a szekció, nem üresbe új sor a kurzor fölé
+    if (_lines[_row].trim().isEmpty) {
+      _lines[_row] = name;
+    } else {
+      _insertLine(_row, name);
+    }
+    _makeSection(_row, blankAbove: false);
     _mwSel = _mq.isEmpty ? 0 : _mwSel.clamp(0, _mq.length - 1);
   }
 
@@ -779,7 +796,7 @@ class _VimEditorState extends State<VimEditor> {
       ],
     );
     return Container(
-      key: isCur ? _cursorKey : null,
+      key: _keyFor(i),
       color: selected ? cs.primaryContainer : null,
       child: row,
     );
