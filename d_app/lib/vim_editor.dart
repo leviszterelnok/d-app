@@ -925,8 +925,14 @@ class _VimEditorState extends State<VimEditor> {
     final list = _mwList;
     final style = GoogleFonts.inter(fontSize: 14, height: 1.4);
     const rowH = 28.0;
-    final rows = _mwSel + 1 > kPanelBaseRows ? _mwSel + 1 : kPanelBaseRows;
-    final shown = list.length < rows ? list.length : rows;
+    // fókuszban: a kijelöléstől lefelé kPanelBelow elem látszik, a növekedés
+    // a lista végén megáll; fókusz nélkül vissza kPanelBaseRows sorra
+    var last = _mwSel + kPanelBelow;
+    if (last > list.length - 1) last = list.length - 1;
+    final shown = _mwFocus
+        ? last + 1
+        : (list.length < kPanelBaseRows ? list.length : kPanelBaseRows);
+    final rows = shown > kPanelBaseRows ? shown : kPanelBaseRows;
     return Material(
       key: _mwPanelKey,
       elevation: 6,

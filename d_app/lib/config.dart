@@ -5,3 +5,6 @@ const String kPanelName = "QTask";
 
 // Hány sor látszik a panelből alapból (ennyi sorra törnek a szövegek).
 const int kPanelBaseRows = 5;
+
+// Fókuszban a kijelöléstől lefelé hány elem látszik.
+const int kPanelBelow = 4;
