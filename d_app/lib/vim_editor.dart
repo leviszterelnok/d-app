@@ -695,6 +695,7 @@ class _VimEditorState extends State<VimEditor> {
         behavior: HitTestBehavior.opaque,
         onTap: () => _focus.requestFocus(),
         child: Stack(
+          fit: StackFit.expand, // a Column kitölti az ablakot, mint a korábbi verzióban
           children: [
             Column(
               children: [
