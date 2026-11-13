@@ -2,23 +2,9 @@ import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:google_fonts/google_fonts.dart";
 
+import "line_render.dart";
+
 enum _Mode { normal, insert, visual }
-
-// mq vázlat: szekciónév és alap szöveg
-class _MqItem {
-  const _MqItem(this.name, this.base);
-
-  final String name;
-  final String base;
-}
-
-// bal felső értesítés, 1.5 mp-ig látszik
-class _Note {
-  const _Note(this.id, this.text);
-
-  final int id;
-  final String text;
-}
 
 class VimEditor extends StatefulWidget {
   const VimEditor({super.key});
@@ -36,7 +22,6 @@ class _VimEditorState extends State<VimEditor> {
   final GlobalKey _cursorKey = GlobalKey(); // az aktuális sor, görgetéshez
 
   List<String> _lines = [""];
-  List<bool> _sec = [false]; // szekció-jelölő soronként, a szövegen kívül
   int _row = 0;
   int _col = 0;
   _Mode _mode = _Mode.normal;
@@ -45,18 +30,6 @@ class _VimEditorState extends State<VimEditor> {
   int _pendingN = 1; // a függőben lévő parancs (d/y) darabszáma
   int? _anchor; // vizuális módban a kijelölés kezdősora
   List<String> _register = [];
-  List<bool> _regSec = [];
-
-  // mq / mw / értesítések
-  final List<_MqItem> _mq = []; // a legrégebbi van elöl
-  bool _mqInput = false; // mq beviteli mód
-  String _mqBuf = "";
-  bool _mwOpen = false; // mw ablak látszik
-  bool _mwFocus = false; // a kurzor az mw-ben van (a szöveg kurzora ilyenkor rejtve)
-  int _mwSel = 0; // kijelölt elem a megjelenítési sorrendben (0 = legfrissebb)
-  final GlobalKey _mwKey = GlobalKey(); // kijelölt mw elem, görgetéshez
-  final List<_Note> _notes = [];
-  int _noteId = 0;
 
   @override
   void initState() {
@@ -107,7 +80,7 @@ class _VimEditorState extends State<VimEditor> {
   void _newline() {
     final s = _lines[_row];
     _lines[_row] = s.substring(0, _col);
-    _insertLine(_row + 1, s.substring(_col));
+    _lines.insert(_row + 1, s.substring(_col));
     _row++;
     _col = 0;
   }
@@ -120,7 +93,7 @@ class _VimEditorState extends State<VimEditor> {
     } else if (_row > 0) {
       final prev = _lines[_row - 1];
       _lines[_row - 1] = prev + _lines[_row];
-      _removeLines(_row, _row);
+      _lines.removeAt(_row);
       _row--;
       _col = prev.length;
     }
@@ -134,23 +107,19 @@ class _VimEditorState extends State<VimEditor> {
 
   void _deleteLines(int from, int to) {
     _register = _lines.sublist(from, to + 1);
-    _regSec = _sec.sublist(from, to + 1);
-    _removeLines(from, to);
-    if (_lines.isEmpty) _insertLine(0, "");
+    _lines.removeRange(from, to + 1);
+    if (_lines.isEmpty) _lines.add("");
     _row = from;
     _col = 0;
   }
 
   void _yankLines(int from, int to) {
     _register = _lines.sublist(from, to + 1);
-    _regSec = _sec.sublist(from, to + 1);
   }
 
   void _paste(int at) {
     if (_register.isEmpty) return;
-    for (var i = 0; i < _register.length; i++) {
-      _insertLine(at + i, _register[i], _regSec[i]);
-    }
+    _lines.insertAll(at, _register);
     _row = at;
     _col = 0;
   }
@@ -171,26 +140,6 @@ class _VimEditorState extends State<VimEditor> {
   void _exitVisual() {
     _mode = _Mode.normal;
     _anchor = null;
-  }
-
-  // ---- sorok: szöveg és szekció-jelölő párhuzamosan ----
-  // Minden sorváltozás ezeken megy, hogy a két lista hossza egyezzen.
-
-  void _insertLine(int at, String text, [bool sec = false]) {
-    _lines.insert(at, text);
-    _sec.insert(at, sec);
-  }
-
-  void _removeLines(int from, int to) {
-    _lines.removeRange(from, to + 1);
-    _sec.removeRange(from, to + 1);
-  }
-
-  // üres sorból nem lehet szekció: ha a sor kiürül, a jelölés megszűnik
-  void _syncSections() {
-    for (var i = 0; i < _lines.length; i++) {
-      if (_lines[i].isEmpty) _sec[i] = false;
-    }
   }
 
   // ---- szó mozgás (csak soron belül) ----
@@ -226,22 +175,15 @@ class _VimEditorState extends State<VimEditor> {
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     setState(() {
-      if (_mqInput) {
-        _handleMq(event);
-      } else if (_mwFocus) {
-        _handleMw(event);
-      } else {
-        switch (_mode) {
-          case _Mode.insert:
-            _handleInsert(event);
-          case _Mode.visual:
-            _handleVisual(event);
-          case _Mode.normal:
-            _handleNormal(event);
-        }
+      switch (_mode) {
+        case _Mode.insert:
+          _handleInsert(event);
+        case _Mode.visual:
+          _handleVisual(event);
+        case _Mode.normal:
+          _handleNormal(event);
       }
       _clamp();
-      _syncSections();
     });
     _ensureVisible();
     return KeyEventResult.handled;
@@ -317,15 +259,12 @@ class _VimEditorState extends State<VimEditor> {
       _pending = "";
       if (p == "d" && ch == "d") _deleteLines(_row, last);
       if (p == "y" && ch == "y") _yankLines(_row, last);
-      if (p == "m" && ch == "s") _makeSection(_row);
+      if (p == "m" && ch == "s") _wrap("<section>", "");
       if (p == "m" && ch == "c") _insertCodeBlock();
-      if (p == "m" && ch == "q") _startMq();
-      if (p == "m" && ch == "w") _toggleMw();
-      // SZÍNEK: ideiglenesen kikapcsolva
-      // if (p == "c" && ch == "w") _wrap("</c>", "");
-      // if (p == "c" && colorKeys.containsKey(ch)) {
-      //   _wrap("<c:${colorKeys[ch]}>", "");
-      // }
+      if (p == "c" && ch == "w") _wrap("</c>", "");
+      if (p == "c" && colorKeys.containsKey(ch)) {
+        _wrap("<c:${colorKeys[ch]}>", "");
+      }
       return;
     }
 
@@ -379,12 +318,11 @@ class _VimEditorState extends State<VimEditor> {
         _pendingN = n;
         break;
       case "m":
-        _pending = "m"; // ms: szekció, mc: kódblokk, mq: vázlat, mw: vázlatlista
+        _pending = "m"; // ms: szakasz, mc: kódblokk
         break;
-      // SZÍNEK: ideiglenesen kikapcsolva
-      // case "c":
-      //   _pending = "c";
-      //   break;
+      case "c":
+        _pending = "c"; // cw: alapszín, c + színbillentyű: szín
+        break;
       case "p":
         _paste(_row + 1);
         break;
@@ -408,13 +346,13 @@ class _VimEditorState extends State<VimEditor> {
         _enterInsert(0);
         break;
       case "o":
-        _insertLine(_row + 1, "");
+        _lines.insert(_row + 1, "");
         _row++;
         _col = 0;
         _enterInsert();
         break;
       case "O":
-        _insertLine(_row, "");
+        _lines.insert(_row, "");
         _col = 0;
         _enterInsert();
         break;
@@ -423,18 +361,15 @@ class _VimEditorState extends State<VimEditor> {
 
   // ---- beszúrás segédek (ms: szakasz, mc: kódblokk) ----
 
-  // SZÍNEK: ideiglenesen kikapcsolva, nincs használva
-  // void _wrap(String before, String after) {
-  //   final s = _lines[_row];
-  //   _lines[_row] = s.substring(0, _col) + before + after + s.substring(_col);
-  //   _col += before.length;
-  //   _mode = _Mode.insert;
-  // }
+  void _wrap(String before, String after) {
+    final s = _lines[_row];
+    _lines[_row] = s.substring(0, _col) + before + after + s.substring(_col);
+    _col += before.length;
+    _mode = _Mode.insert;
+  }
 
   void _insertCodeBlock() {
-    _insertLine(_row + 1, "```");
-    _insertLine(_row + 2, "");
-    _insertLine(_row + 3, "```");
+    _lines.insertAll(_row + 1, ["```", "", "```"]);
     _row += 2;
     _col = 0;
     _mode = _Mode.insert;
@@ -498,187 +433,6 @@ class _VimEditorState extends State<VimEditor> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = _cursorKey.currentContext;
       if (ctx != null) Scrollable.ensureVisible(ctx, duration: Duration.zero);
-      final mctx = _mwKey.currentContext;
-      if (_mwFocus && mctx != null) {
-        Scrollable.ensureVisible(mctx, duration: Duration.zero);
-      }
-    });
-  }
-
-  // ---- szekció létrehozása (ms, vagy mw Enter) ----
-
-  // A sor szövege lesz a szekció neve. Ha van ugyanilyen nevű mq elem, az
-  // törlődik, és az alap szövege a sor alá kerül. A kurzor egy sorral lejjebb
-  // ugrik (az alap szöveg végére, ha volt); ha nincs sor alatta, újat nyit.
-  void _makeSection(int row) {
-    final name = _lines[row].trim();
-    if (name.isEmpty) return;
-    _sec[row] = true;
-
-    final idx = _mq.lastIndexWhere((e) => e.name == name);
-    final base = idx < 0 ? "" : _mq[idx].base;
-    _mq.removeWhere((e) => e.name == name);
-
-    if (base.isNotEmpty) {
-      _insertLine(row + 1, base);
-      _row = row + 1;
-      _col = base.length;
-    } else {
-      if (row + 1 >= _lines.length) _insertLine(row + 1, "");
-      _row = row + 1;
-      _col = 0;
-    }
-    _notify("Szekció: $name");
-  }
-
-  // ---- mq: vázlat beviteli mód ----
-
-  void _startMq() {
-    _mqInput = true;
-    _mqBuf = "";
-  }
-
-  void _handleMq(KeyEvent event) {
-    final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.escape) {
-      _mqInput = false;
-      _mqBuf = "";
-      return;
-    }
-    if (key == LogicalKeyboardKey.enter ||
-        key == LogicalKeyboardKey.numpadEnter) {
-      _mqSubmit();
-      return;
-    }
-    if (key == LogicalKeyboardKey.backspace) {
-      if (_mqBuf.isNotEmpty) {
-        _mqBuf = _mqBuf.substring(0, _mqBuf.length - 1);
-      }
-      return;
-    }
-    final ch = event.character;
-    if (ch != null && ch.isNotEmpty && ch.codeUnitAt(0) >= 0x20) {
-      _mqBuf += ch;
-    }
-  }
-
-  // formátum: "Szekciónév: alap szöveg" (a név kötelező, az alap szöveg nem)
-  void _mqSubmit() {
-    final raw = _mqBuf.trim();
-    final colon = raw.indexOf(":");
-    final name = (colon < 0 ? raw : raw.substring(0, colon)).trim();
-    final base = colon < 0 ? "" : raw.substring(colon + 1).trim();
-    if (name.isEmpty) {
-      _notify("Szekció név kötelező");
-      return;
-    }
-    final replaced = _mq.any((e) => e.name == name);
-    _mq.removeWhere((e) => e.name == name);
-    _mq.add(_MqItem(name, base));
-    _mqInput = false;
-    _mqBuf = "";
-    _notify(replaced ? "mq frissítve: $name" : "mq mentve: $name");
-  }
-
-  // ---- mw: vázlatlista (asztali) ----
-
-  List<_MqItem> get _mwList => _mq.reversed.toList();
-
-  // mw: nyit; ha nyitva van és a kurzor nincs benne, odaviszi; ha benne van, bezár
-  void _toggleMw() {
-    if (!_mwOpen) {
-      _mwOpen = true;
-      _mwFocus = true;
-      _mwSel = 0;
-    } else if (_mwFocus) {
-      _mwOpen = false;
-      _mwFocus = false;
-    } else {
-      _mwFocus = true;
-    }
-  }
-
-  void _mwMove(int d) {
-    if (_mq.isEmpty) return;
-    _mwSel = (_mwSel + d).clamp(0, _mq.length - 1);
-  }
-
-  void _mwDelete() {
-    if (_mq.isEmpty) return;
-    _mq.removeAt(_mq.length - 1 - _mwSel);
-    _mwSel = _mq.isEmpty ? 0 : _mwSel.clamp(0, _mq.length - 1);
-    _notify("mq törölve");
-  }
-
-  // Enter: az elem szekcióként a kurzor sora elé kerül, mintha ms-sel írnád be
-  void _mwInsert() {
-    if (_mq.isEmpty) return;
-    _mwSel = _mwSel.clamp(0, _mq.length - 1);
-    final name = _mwList[_mwSel].name;
-    _mwFocus = false;
-    _insertLine(_row, name);
-    _makeSection(_row);
-    _mwSel = _mq.isEmpty ? 0 : _mwSel.clamp(0, _mq.length - 1);
-  }
-
-  void _handleMw(KeyEvent event) {
-    final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.escape) {
-      _mwFocus = false;
-      _pending = "";
-      return;
-    }
-    if (key == LogicalKeyboardKey.enter ||
-        key == LogicalKeyboardKey.numpadEnter) {
-      _mwInsert();
-      return;
-    }
-    if (key == LogicalKeyboardKey.arrowDown) {
-      _mwMove(1);
-      return;
-    }
-    if (key == LogicalKeyboardKey.arrowUp) {
-      _mwMove(-1);
-      return;
-    }
-
-    final ch = event.character;
-    if (ch == null || ch.isEmpty) return;
-
-    // mw: a m + w sor bezárja az ablakot (ugyanaz, mint kívülről)
-    if (_pending == "m") {
-      _pending = "";
-      if (ch == "w") {
-        _mwOpen = false;
-        _mwFocus = false;
-      }
-      return;
-    }
-
-    switch (ch) {
-      case "j":
-        _mwMove(1);
-        break;
-      case "k":
-        _mwMove(-1);
-        break;
-      case "d":
-        _mwDelete();
-        break;
-      case "m":
-        _pending = "m";
-        break;
-    }
-  }
-
-  // ---- értesítések: 1.5 mp után eltűnnek ----
-
-  void _notify(String text) {
-    final id = ++_noteId;
-    _notes.add(_Note(id, text));
-    Future.delayed(const Duration(milliseconds: 1500), () {
-      if (!mounted) return;
-      setState(() => _notes.removeWhere((n) => n.id == id));
     });
   }
 
@@ -688,57 +442,41 @@ class _VimEditorState extends State<VimEditor> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final code = _codeFlags();
+    final infos = analyzeLines(_lines);
     return Focus(
       focusNode: _focus,
       onKeyEvent: _onKey,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => _focus.requestFocus(),
-        child: Stack(
-          fit: StackFit.expand, // a Column kitölti az ablakot, mint a korábbi verzióban
+        child: Column(
           children: [
-            Column(
-              children: [
-                Expanded(
-                  // mw nyitva: a szöveg az ablak széléig tördelődik, nem megy alá
-                  child: Padding(
-                    padding: EdgeInsets.only(right: _mwOpen ? 276 : 0),
-                    child: ListView(
-                      children: [
-                        for (var i = 0; i < _lines.length; i++)
-                          _buildRow(i, cs, code[i]),
-                      ],
-                    ),
-                  ),
-                ),
-                _buildStatusBar(cs),
-              ],
+            Expanded(
+              child: ListView(
+                children: [
+                  for (var i = 0; i < _lines.length; i++)
+                    _buildRow(i, cs, code[i], infos[i]),
+                ],
+              ),
             ),
-            if (_mwOpen)
-              Positioned(right: 8, bottom: 32, width: 260, child: _buildMw(cs)),
-            Positioned(left: 8, top: 8, child: _buildNotes(cs)),
+            _buildStatusBar(cs),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildRow(int i, ColorScheme cs, bool inCode) {
+  Widget _buildRow(int i, ColorScheme cs, bool inCode, LineInfo info) {
     final isCur = i == _row;
-    final isSec = _sec[i];
-    final size = isSec ? _fontSize * 1.5 : _fontSize;
-    final weight = isSec ? FontWeight.w700 : FontWeight.w400;
     final base = GoogleFonts.inter(
-      fontSize: size,
+      fontSize: _fontSize,
       height: _lineHeight,
       color: cs.onSurface,
-      fontWeight: weight,
     );
     final mono = GoogleFonts.jetBrainsMono(
-      fontSize: size,
+      fontSize: _fontSize,
       height: _lineHeight,
       color: cs.onSurface,
-      fontWeight: weight,
     );
     final num = isCur ? i + 1 : (i - _row).abs();
     final gutterStyle = GoogleFonts.inter(
@@ -767,9 +505,16 @@ class _VimEditorState extends State<VimEditor> {
           child: Container(
             color: inCode ? cs.surfaceContainerHighest : null,
             padding: inCode ? const EdgeInsets.symmetric(horizontal: 8) : null,
-            child: isCur && !_mwFocus
-                ? _buildCursorLine(inCode ? mono : base)
-                : Text(_lines[i], style: inCode ? mono : base),
+            child: isCur
+                ? _buildCursorLine(inCode ? mono : base, info)
+                : Text.rich(
+                    buildLine(
+                      line: _lines[i],
+                      info: info,
+                      base: inCode ? mono : base,
+                      hideTags: true,
+                    ),
+                  ),
           ),
         ),
       ],
@@ -781,144 +526,48 @@ class _VimEditorState extends State<VimEditor> {
     );
   }
 
-  Widget _buildCursorLine(TextStyle base) {
+  Widget _buildCursorLine(TextStyle base, LineInfo info) {
     final s = _lines[_row];
     final col = _col.clamp(0, s.length);
     final normal = _mode != _Mode.insert;
-    final bar = Container(
-      width: 2,
-      height: (base.fontSize ?? _fontSize) * (base.height ?? _lineHeight),
-      color: Colors.green,
-    );
 
-    // mq beviteli mód: a bevitt szöveg kékes háttérrel, utána a kurzor
-    if (_mqInput) {
-      return Text.rich(
-        TextSpan(
-          children: [
-            TextSpan(text: s.substring(0, col), style: base),
-            TextSpan(
-              text: _mqBuf,
-              style: base.copyWith(backgroundColor: const Color(0xFF1E3A8A)),
-            ),
-            WidgetSpan(alignment: PlaceholderAlignment.middle, child: bar),
-            TextSpan(text: s.substring(col), style: base),
-          ],
+    // normál módban a teljes karakter zöld blokk, beszúrásban vékony vonal
+    final Widget cursor;
+    if (normal) {
+      final ch = col < s.length ? s[col] : " ";
+      final a = col < s.length
+          ? info.attrs[col]
+          : const CharAttr(null, false, false);
+      cursor = Container(
+        color: Colors.green,
+        child: Text(
+          ch,
+          style: attrStyle(base, a).copyWith(color: Colors.black),
         ),
+      );
+    } else {
+      cursor = Container(
+        width: 2,
+        height: (base.fontSize ?? _fontSize) * (base.height ?? _lineHeight),
+        color: Colors.green,
       );
     }
 
-    // normál módban a teljes karakter zöld blokk, beszúrásban vékony vonal
-    final Widget cursor = normal
-        ? Container(
-            color: Colors.green,
-            child: Text(
-              col < s.length ? s[col] : " ",
-              style: base.copyWith(color: Colors.black),
-            ),
-          )
-        : bar;
-    final after = normal
-        ? (col < s.length ? s.substring(col + 1) : "")
-        : s.substring(col);
-
     return Text.rich(
-      TextSpan(
-        children: [
-          TextSpan(text: s.substring(0, col), style: base),
-          WidgetSpan(alignment: PlaceholderAlignment.middle, child: cursor),
-          TextSpan(text: after, style: base),
-        ],
-      ),
-    );
-  }
-
-  // mw ablak: a vázlatok, legfrissebb felül; a név fehér félkövér, az alap szöveg szürke
-  Widget _buildMw(ColorScheme cs) {
-    final list = _mwList;
-    final style = GoogleFonts.inter(fontSize: 14, height: 1.4);
-    return Material(
-      elevation: 6,
-      color: cs.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        constraints: const BoxConstraints(maxHeight: 260),
-        padding: const EdgeInsets.all(6),
-        child: list.isEmpty
-            ? Padding(
-                padding: const EdgeInsets.all(6),
-                child: Text(
-                  "nincs mq elem",
-                  style: style.copyWith(color: Colors.grey),
-                ),
-              )
-            : SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = 0; i < list.length; i++)
-                      Container(
-                        key: _mwFocus && i == _mwSel ? _mwKey : null,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 4,
-                        ),
-                        color: _mwFocus && i == _mwSel
-                            ? cs.surfaceContainerHighest
-                            : null,
-                        child: Text.rich(
-                          TextSpan(
-                            style: style,
-                            children: [
-                              TextSpan(
-                                text: list[i].name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              if (list[i].base.isNotEmpty)
-                                TextSpan(
-                                  text: ": ${list[i].base}",
-                                  style: const TextStyle(color: Colors.grey),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-      ),
-    );
-  }
-
-  // bal felső értesítések: 1.5 mp-ig, nem fogják el a kattintást
-  Widget _buildNotes(ColorScheme cs) {
-    return IgnorePointer(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final n in _notes)
-            Container(
-              margin: const EdgeInsets.only(bottom: 4),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                n.text,
-                style: GoogleFonts.inter(fontSize: 13, color: cs.onSurface),
-              ),
-            ),
-        ],
+      buildLine(
+        line: s,
+        info: info,
+        base: base,
+        hideTags: false,
+        cursorAt: col,
+        cursorIsBlock: normal,
+        cursorWidget: cursor,
       ),
     );
   }
 
   Widget _buildStatusBar(ColorScheme cs) {
-    final label = _mqInput ? "MQ" : _mwFocus ? "MW" : switch (_mode) {
+    final label = switch (_mode) {
       _Mode.insert => "INSERT",
       _Mode.visual => "VISUAL",
       _Mode.normal => "NORMAL",
