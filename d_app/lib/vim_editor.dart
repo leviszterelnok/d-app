@@ -865,7 +865,9 @@ class _VimEditorState extends State<VimEditor> {
       color: cs.surfaceContainerHigh,
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        constraints: const BoxConstraints(maxHeight: 260),
+        // kis doboz: legfeljebb 5 elem látszik (egy elem kb. 28 px), a többi görgetéssel
+        width: 260,
+        height: 5 * 28 + 12,
         padding: const EdgeInsets.all(6),
         child: list.isEmpty
             ? Padding(
