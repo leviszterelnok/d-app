@@ -863,8 +863,7 @@ class _VimEditorState extends State<VimEditor> {
         height: (base.fontSize ?? _fontSize) * (base.height ?? _lineHeight),
         color: _mqBuf.isEmpty ? Colors.blue : Colors.white,
       );
-      // az egész beírt szöveg erős kék háttéren, mint a kurzor
-      final hl = base.copyWith(backgroundColor: Colors.blue, color: Colors.white);
+      final hl = base.copyWith(backgroundColor: const Color(0xFF1E3A8A));
       return Text.rich(
         TextSpan(
           children: [
@@ -936,24 +935,29 @@ class _VimEditorState extends State<VimEditor> {
                           horizontal: 6,
                           vertical: 4,
                         ),
-                        color: _mwFocus && i == _mwSel
-                            ? cs.surfaceContainerHighest
-                            : null,
+                        // a kijelölt elem zöld blokk, mint a kurzor
+                        color: _mwFocus && i == _mwSel ? Colors.green : null,
                         child: Text.rich(
                           TextSpan(
                             style: style,
                             children: [
                               TextSpan(
                                 text: list[i].name,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontWeight: FontWeight.w700,
-                                  color: Colors.white,
+                                  color: _mwFocus && i == _mwSel
+                                      ? Colors.black
+                                      : Colors.white,
                                 ),
                               ),
                               if (list[i].base.isNotEmpty)
                                 TextSpan(
                                   text: ": ${list[i].base}",
-                                  style: const TextStyle(color: Colors.grey),
+                                  style: TextStyle(
+                                    color: _mwFocus && i == _mwSel
+                                        ? Colors.black
+                                        : Colors.grey,
+                                  ),
                                 ),
                             ],
                           ),
