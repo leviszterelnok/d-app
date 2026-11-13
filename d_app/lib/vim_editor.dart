@@ -2,6 +2,8 @@ import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:google_fonts/google_fonts.dart";
 
+import "config.dart";
+
 enum _Mode { normal, insert, visual }
 
 // mq vázlat: szekciónév és alap szöveg
@@ -512,12 +514,17 @@ class _VimEditorState extends State<VimEditor> {
       final next = <int>{};
       final panel = _mwPanelKey.currentContext?.findRenderObject();
       if (_mwOpen && panel is RenderBox && panel.hasSize) {
-        final top = panel.localToGlobal(Offset.zero).dy;
+        // csak az alap (kPanelBaseRows sornyi) rész alá eső sorok törnek,
+        // a panel felfelé növesztett része nem
+        final baseTop = panel.localToGlobal(Offset.zero).dy +
+            panel.size.height -
+            kPanelBaseRows * 28.0 -
+            12;
         for (var i = 0; i < _lines.length; i++) {
           final rb = _keyFor(i).currentContext?.findRenderObject();
           if (rb is! RenderBox || !rb.hasSize) continue;
           final y = rb.localToGlobal(Offset.zero).dy;
-          if (y + rb.size.height > top) next.add(i);
+          if (y + rb.size.height > baseTop) next.add(i);
         }
       }
       final changed = next.length != _narrowRows.length ||
@@ -633,7 +640,9 @@ class _VimEditorState extends State<VimEditor> {
     _mq.add(_MqItem(name, base));
     _mqInput = false;
     _mqBuf = "";
-    _notify(replaced ? "mq frissítve: $name" : "mq mentve: $name");
+    _notify(replaced
+        ? "$kPanelName frissítve: $name"
+        : "$kPanelName mentve: $name");
   }
 
   // ---- mw: vázlatlista (asztali) ----
@@ -663,7 +672,7 @@ class _VimEditorState extends State<VimEditor> {
     if (_mq.isEmpty) return;
     _mq.removeAt(_mq.length - 1 - _mwSel);
     _mwSel = _mq.isEmpty ? 0 : _mwSel.clamp(0, _mq.length - 1);
-    _notify("mq törölve");
+    _notify("$kPanelName törölve");
   }
 
   // Enter: az elem szekcióként a kurzor sora elé kerül, mintha ms-sel írnád be
@@ -772,7 +781,15 @@ class _VimEditorState extends State<VimEditor> {
               ],
             ),
             if (_mwOpen)
-              Positioned(right: 8, bottom: 32, width: 260, child: _buildMw(cs)),
+              Positioned.fill(
+                top: 8,
+                right: 8,
+                bottom: 32,
+                child: Align(
+                  alignment: Alignment.bottomRight,
+                  child: _buildMw(cs),
+                ),
+              ),
             Positioned(right: 8, top: 8, child: _buildNotes(cs)),
           ],
         ),
@@ -906,15 +923,21 @@ class _VimEditorState extends State<VimEditor> {
   Widget _buildMw(ColorScheme cs) {
     final list = _mwList;
     final style = GoogleFonts.inter(fontSize: 14, height: 1.4);
+    // alapból kPanelBaseRows sor; lefelé lépve a kijelölés sorai is látszanak
+    // (a panel felfelé nő, a legfelső elem helyben marad)
+    var rows = kPanelBaseRows;
+    if (rows > list.length) rows = list.length;
+    if (_mwSel + 1 > rows) rows = _mwSel + 1;
+    if (rows > list.length) rows = list.length;
     return Material(
       key: _mwPanelKey,
       elevation: 6,
       color: cs.surfaceContainerHigh,
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        // kis doboz: legfeljebb 5 elem látszik (egy elem kb. 28 px), a többi görgetéssel
+        // egy elem kb. 28 px; ha nem fér ki, a képernyő tetejéig görgethető
         width: 260,
-        height: 5 * 28 + 12,
+        height: rows * 28.0 + 12,
         padding: const EdgeInsets.all(6),
         child: list.isEmpty
             ? Padding(
@@ -998,7 +1021,7 @@ class _VimEditorState extends State<VimEditor> {
   }
 
   Widget _buildStatusBar(ColorScheme cs) {
-    final label = _mqInput ? "INPUT" : _mwFocus ? "MW" : switch (_mode) {
+    final label = _mqInput ? "INPUT" : _mwFocus ? "VIEW" : switch (_mode) {
       _Mode.insert => "INSERT",
       _Mode.visual => "VISUAL",
       _Mode.normal => "NORMAL",
@@ -1019,6 +1042,8 @@ class _VimEditorState extends State<VimEditor> {
           ),
           const Spacer(),
           Text(_pending, style: style),
+          const SizedBox(width: 12),
+          Text(kPanelName, style: style),
         ],
       ),
     );
