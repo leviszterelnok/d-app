@@ -639,7 +639,7 @@ class _VimEditorState extends State<VimEditor> {
     } else {
       _insertLine(_row, name);
     }
-    _makeSection(_row, blankAbove: false);
+    _makeSection(_row);
     _mwSel = _mq.isEmpty ? 0 : _mwSel.clamp(0, _mq.length - 1);
   }
 
