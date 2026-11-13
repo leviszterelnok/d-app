@@ -55,6 +55,8 @@ class _VimEditorState extends State<VimEditor> {
   bool _mwFocus = false; // a kurzor az mw-ben van (a szöveg kurzora ilyenkor rejtve)
   int _mwSel = 0; // kijelölt elem a megjelenítési sorrendben (0 = legfrissebb)
   final GlobalKey _mwKey = GlobalKey(); // kijelölt mw elem, görgetéshez
+  final GlobalKey _mwPanelKey = GlobalKey(); // a mw panel, a mérése miatt
+  Set<int> _narrowRows = {}; // a panel alá eső sorok, ezek előbb törnek
   final List<_Note> _notes = [];
   int _noteId = 0;
 
@@ -502,7 +504,32 @@ class _VimEditorState extends State<VimEditor> {
   }
 
   // scrolloff = 5: a kurzortól 5 sorral fölfelé és lefelé is látszania kell a sornak
+  // a panel fölötti (átfedő) sorok jobb széle a panel előtt végződik
+  void _updateNarrowRows([int depth = 0]) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final next = <int>{};
+      final panel = _mwPanelKey.currentContext?.findRenderObject();
+      if (_mwOpen && panel is RenderBox && panel.hasSize) {
+        final top = panel.localToGlobal(Offset.zero).dy;
+        for (var i = 0; i < _lines.length; i++) {
+          final rb = _keyFor(i).currentContext?.findRenderObject();
+          if (rb is! RenderBox || !rb.hasSize) continue;
+          final y = rb.localToGlobal(Offset.zero).dy;
+          if (y + rb.size.height > top) next.add(i);
+        }
+      }
+      final changed = next.length != _narrowRows.length ||
+          !next.every(_narrowRows.contains);
+      if (changed) {
+        setState(() => _narrowRows = next);
+        if (depth < 3) _updateNarrowRows(depth + 1);
+      }
+    });
+  }
+
   void _ensureVisible() {
+    _updateNarrowRows();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       const margin = 5;
       for (final r in [_row - margin, _row + margin]) {
@@ -795,7 +822,11 @@ class _VimEditorState extends State<VimEditor> {
     return Container(
       key: _keyFor(i),
       color: selected ? cs.primaryContainer : null,
-      child: row,
+      // a panel alá eső sor a panel előtt tördelődik (a szerkesztő szélessége nem változik)
+      child: Padding(
+        padding: EdgeInsets.only(right: _narrowRows.contains(i) ? 276 : 0),
+        child: row,
+      ),
     );
   }
 
@@ -858,6 +889,7 @@ class _VimEditorState extends State<VimEditor> {
     final list = _mwList;
     final style = GoogleFonts.inter(fontSize: 14, height: 1.4);
     return Material(
+      key: _mwPanelKey,
       elevation: 6,
       color: cs.surfaceContainerHigh,
       borderRadius: BorderRadius.circular(8),
