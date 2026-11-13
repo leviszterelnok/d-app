@@ -1,3 +1,7 @@
+/* ---- IDEIGLENESEN KIKAPCSOLVA, NINCS HASZNÁLVA ----
+   Színek és a régi sorelemző (<c:..> tagek, <section>). A vim_editor.dart
+   már nem importálja ezt a fájlt. Visszakapcsoláshoz a kommentet kell kivenni.
+
 import "package:flutter/material.dart";
 
 // ---- színek ----
@@ -178,3 +182,4 @@ InlineSpan buildLine({
   flush();
   return TextSpan(children: children);
 }
+*/
