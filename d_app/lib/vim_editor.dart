@@ -513,6 +513,11 @@ class _VimEditorState extends State<VimEditor> {
   void _makeSection(int row) {
     final name = _lines[row].trim();
     if (name.isEmpty) return;
+    // ha a fölötte lévő sor nem üres, a szekció elé üres sor kerül
+    if (row > 0 && _lines[row - 1].trim().isNotEmpty) {
+      _insertLine(row, "");
+      row++;
+    }
     _sec[row] = true;
 
     final idx = _mq.lastIndexWhere((e) => e.name == name);
@@ -715,7 +720,7 @@ class _VimEditorState extends State<VimEditor> {
             ),
             if (_mwOpen)
               Positioned(right: 8, bottom: 32, width: 260, child: _buildMw(cs)),
-            Positioned(left: 8, top: 8, child: _buildNotes(cs)),
+            Positioned(right: 8, top: 8, child: _buildNotes(cs)),
           ],
         ),
       ),
@@ -792,16 +797,18 @@ class _VimEditorState extends State<VimEditor> {
 
     // mq beviteli mód: a bevitt szöveg kékes háttérrel, utána a kurzor
     if (_mqInput) {
+      // a beírt szöveg a jelenlegi karakter UTÁN kezdődik
+      final split = col < s.length ? col + 1 : col;
       return Text.rich(
         TextSpan(
           children: [
-            TextSpan(text: s.substring(0, col), style: base),
+            TextSpan(text: s.substring(0, split), style: base),
             TextSpan(
               text: _mqBuf,
               style: base.copyWith(backgroundColor: const Color(0xFF1E3A8A)),
             ),
             WidgetSpan(alignment: PlaceholderAlignment.middle, child: bar),
-            TextSpan(text: s.substring(col), style: base),
+            TextSpan(text: s.substring(split), style: base),
           ],
         ),
       );
@@ -917,7 +924,7 @@ class _VimEditorState extends State<VimEditor> {
   }
 
   Widget _buildStatusBar(ColorScheme cs) {
-    final label = _mqInput ? "MQ" : _mwFocus ? "MW" : switch (_mode) {
+    final label = _mqInput ? "INPUT" : _mwFocus ? "MW" : switch (_mode) {
       _Mode.insert => "INSERT",
       _Mode.visual => "VISUAL",
       _Mode.normal => "NORMAL",
