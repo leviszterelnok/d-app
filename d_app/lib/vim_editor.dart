@@ -956,7 +956,11 @@ class _VimEditorState extends State<VimEditor> {
                               if (list[i].base.isNotEmpty)
                                 TextSpan(
                                   text: ": ${list[i].base}",
-                                  style: const TextStyle(color: Colors.grey),
+                                  style: TextStyle(
+                                    color: _mwFocus && i == _mwSel
+                                        ? Colors.white
+                                        : Colors.grey,
+                                  ),
                                 ),
                             ],
                           ),
