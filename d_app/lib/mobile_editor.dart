@@ -76,9 +76,10 @@ class _StyledController extends TextEditingController {
         st = st.copyWith(
             fontWeight: FontWeight.w700, fontSize: 20, color: secColor);
       }
-      if (isCode) {
-        st = st.copyWith(fontFamily: "monospace", color: codeColor);
-      }
+      // KÓDBLOKK: IDEIGLENESEN KIKAPCSOLVA
+      // if (isCode) {
+      //   st = st.copyWith(fontFamily: "monospace", color: codeColor);
+      // }
       final t = i < lines.length - 1 ? "$line\n" : line;
       children.add(TextSpan(text: t, style: st));
     }
@@ -389,6 +390,8 @@ class _MobileEditorState extends State<MobileEditor> {
 
   // ---- kódblokk ----
 
+  // KÓDBLOKK: IDEIGLENESEN KIKAPCSOLVA
+  /*
   void _codeBlock() {
     final lines = List.of(_cur.text.split("\n"));
     final sec = List.of(_cur.sec);
@@ -397,6 +400,7 @@ class _MobileEditorState extends State<MobileEditor> {
     sec.insertAll(row + 1, [false, false, false]);
     _apply(lines, sec, _lineStart(lines, row + 2));
   }
+  */
 
   // ---- QTask panel ----
 
@@ -579,16 +583,17 @@ class _MobileEditorState extends State<MobileEditor> {
           height: h,
           child: Stack(
             children: [
-              CustomPaint(
-                size: Size(w, h),
-                painter: _FramePainter(
-                  tp: tp,
-                  lines: _cur.text.split("\n"),
-                  fill: cs.surfaceContainerHighest,
-                  border: cs.outlineVariant,
-                  numColor: cs.onSurfaceVariant,
-                ),
-              ),
+              // KÓDBLOKK: IDEIGLENESEN KIKAPCSOLVA
+              // CustomPaint(
+              //   size: Size(w, h),
+              //   painter: _FramePainter(
+              //     tp: tp,
+              //     lines: _cur.text.split("\n"),
+              //     fill: cs.surfaceContainerHighest,
+              //     border: cs.outlineVariant,
+              //     numColor: cs.onSurfaceVariant,
+              //   ),
+              // ),
               Positioned.fill(
                 child: TextField(
                   controller: _ctrl,
@@ -644,7 +649,8 @@ class _MobileEditorState extends State<MobileEditor> {
                   ),
                 ),
               ),
-              _toolButton(Icons.code, "Kódblokk", _codeBlock),
+              // KÓDBLOKK: IDEIGLENESEN KIKAPCSOLVA
+              // _toolButton(Icons.code, "Kódblokk", _codeBlock),
             ],
           ),
         ),

@@ -323,7 +323,8 @@ class _VimEditorState extends State<VimEditor> {
       if (p == "d" && ch == "d") _deleteLines(_row, last);
       if (p == "y" && ch == "y") _yankLines(_row, last);
       if (p == "m" && ch == "s") _makeSection(_row);
-      if (p == "m" && ch == "c") _insertCodeBlock();
+      // KÓDBLOKK: IDEIGLENESEN KIKAPCSOLVA
+      // if (p == "m" && ch == "c") _insertCodeBlock();
       if (p == "m" && ch == "q") _startMq();
       if (p == "m" && ch == "w") _toggleMw();
       // SZÍNEK: ideiglenesen kikapcsolva
@@ -798,7 +799,8 @@ class _VimEditorState extends State<VimEditor> {
   }
 
   Widget _buildRow(int i, ColorScheme cs, List<bool> code) {
-    final inCode = code[i];
+    // KÓDBLOKK: IDEIGLENESEN KIKAPCSOLVA (a kódkeret és a mono szöveg kikapcsolva)
+    const inCode = false;
     // a kódkeret: a blokk első és utolsó során vízszintes vonal, oldalt függőleges
     final first = inCode && (i == 0 || !code[i - 1]);
     final last = inCode && (i == code.length - 1 || !code[i + 1]);
