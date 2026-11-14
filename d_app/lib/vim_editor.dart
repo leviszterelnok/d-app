@@ -773,7 +773,7 @@ class _VimEditorState extends State<VimEditor> {
                   child: ListView(
                     children: [
                       for (var i = 0; i < _lines.length; i++)
-                        _buildRow(i, cs, code[i]),
+                        _buildRow(i, cs, code),
                     ],
                   ),
                 ),
@@ -797,7 +797,12 @@ class _VimEditorState extends State<VimEditor> {
     );
   }
 
-  Widget _buildRow(int i, ColorScheme cs, bool inCode) {
+  Widget _buildRow(int i, ColorScheme cs, List<bool> code) {
+    final inCode = code[i];
+    // a kódkeret: a blokk első és utolsó során vízszintes vonal, oldalt függőleges
+    final first = inCode && (i == 0 || !code[i - 1]);
+    final last = inCode && (i == code.length - 1 || !code[i + 1]);
+    final frameSide = BorderSide(color: cs.outlineVariant, width: 1);
     final isCur = i == _row;
     final isSec = _sec[i];
     final size = isSec ? _fontSize * 1.5 : _fontSize;
@@ -839,7 +844,18 @@ class _VimEditorState extends State<VimEditor> {
         ),
         Expanded(
           child: Container(
-            color: inCode ? cs.surfaceContainerHighest : null,
+            margin: inCode ? const EdgeInsets.only(right: 16) : null,
+            decoration: inCode
+                ? BoxDecoration(
+                    color: cs.surfaceContainerHighest,
+                    border: Border(
+                      left: frameSide,
+                      right: frameSide,
+                      top: first ? frameSide : BorderSide.none,
+                      bottom: last ? frameSide : BorderSide.none,
+                    ),
+                  )
+                : null,
             padding: inCode ? const EdgeInsets.symmetric(horizontal: 8) : null,
             child: isCur && !_mwFocus
                 ? _buildCursorLine(inCode ? mono : base)

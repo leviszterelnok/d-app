@@ -2,12 +2,28 @@ import "package:flutter/material.dart";
 
 import "config.dart";
 
-// Mobil nézet: sima, bárhol gépelhető szövegmező a billentyűzet fölött
-// egy eszköztárral (visszavonás, újra, szekció, QTask, kódblokk).
+// Mobil nézet: egy szövegmező a billentyűzet fölötti eszköztárral.
+// A kódblokkok kerettel, sorszámozással és nyelvcímkével rajzolódnak
+// (CustomPaint), a szöveg a mező alatt ugyanazzal a TextPainter-rel készül.
 
 const double _toolbarHeight = 48;
+const double _lineH = 24; // fontSize 16 * height 1.5
+const double _textTop = 8;
+const double _textLeft = 52; // a kódkeret és a sorszám fér ide
+const double _textRight = 16;
+const TextStyle _editorStyle = TextStyle(fontSize: 16, height: 1.5);
 
 int _clampInt(int v, int lo, int hi) => v < lo ? lo : (v > hi ? hi : v);
+
+int _lineStart(List<String> lines, int row) {
+  var o = 0;
+  for (var i = 0; i < row; i++) {
+    o += lines[i].length + 1;
+  }
+  return o;
+}
+
+bool _isFence(String line) => line.trimLeft().startsWith("```");
 
 // vázlat (QTask): név és alap szöveg
 class _MqItem {
@@ -26,12 +42,20 @@ class _Snap {
   final int offset;
 }
 
+// bal felső (most: felső középső) értesítés, 1.5 mp-ig látszik
+class _Note {
+  const _Note(this.id, this.text);
+
+  final int id;
+  final String text;
+}
+
 // A szekció-jelölők a szövegen kívül vannak, ezért a stílust a vezérlő
 // rajzolja ki. A szöveg nem változik, így a kurzor pozíciója stabil marad.
 class _StyledController extends TextEditingController {
   List<bool> sec = [false];
   Color secColor = Colors.white;
-  Color codeBg = Colors.white10;
+  Color codeColor = Colors.white;
 
   @override
   TextSpan buildTextSpan({
@@ -44,22 +68,101 @@ class _StyledController extends TextEditingController {
     var inCode = false;
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
-      final isFence = line.trimLeft().startsWith("```");
-      final isCode = isFence || inCode;
-      if (isFence) inCode = !inCode;
-      var st = style ?? const TextStyle();
+      final fence = _isFence(line);
+      final isCode = fence || inCode;
+      if (fence) inCode = !inCode;
+      var st = style ?? _editorStyle;
       if (i < sec.length && sec[i]) {
         st = st.copyWith(
             fontWeight: FontWeight.w700, fontSize: 20, color: secColor);
       }
       if (isCode) {
-        st = st.copyWith(fontFamily: "monospace", backgroundColor: codeBg);
+        st = st.copyWith(fontFamily: "monospace", color: codeColor);
       }
       final t = i < lines.length - 1 ? "$line\n" : line;
       children.add(TextSpan(text: t, style: st));
     }
-    return TextSpan(style: style, children: children);
+    return TextSpan(style: style ?? _editorStyle, children: children);
   }
+}
+
+// Kódkeret, sorszám (a bal szélen) és a nyelv (a nyitó ``` sor) rajza.
+class _FramePainter extends CustomPainter {
+  _FramePainter({
+    required this.tp,
+    required this.lines,
+    required this.fill,
+    required this.border,
+    required this.numColor,
+  });
+
+  final TextPainter tp;
+  final List<String> lines;
+  final Color fill;
+  final Color border;
+  final Color numColor;
+
+  double _y(int row) =>
+      tp.getOffsetForCaret(
+        TextPosition(offset: _lineStart(lines, row)),
+        Rect.zero,
+      ).dy +
+      _textTop;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final n = lines.length;
+    var i = 0;
+    while (i < n) {
+      if (!_isFence(lines[i])) {
+        i++;
+        continue;
+      }
+      // blokk: nyitó ``` ... záró ``` (ha nincs záró, a szöveg végéig tart)
+      final start = i;
+      var close = i + 1;
+      while (close < n && !_isFence(lines[close])) {
+        close++;
+      }
+      final last = close < n ? close : n - 1;
+      final top = _y(start);
+      final bottom = _y(last) + _lineH;
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromLTRB(40, top + 2, size.width - 12, bottom - 2),
+        const Radius.circular(10),
+      );
+      canvas.drawRRect(rect, Paint()..color = fill);
+      canvas.drawRRect(
+        rect,
+        Paint()
+          ..color = border
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
+      );
+      // sorszámok: a nyitó sor után, a záró ``` előtt
+      for (var r = start + 1; r < close && r < n; r++) {
+        final num = TextPainter(
+          text: TextSpan(
+            text: "${r - start}",
+            style: TextStyle(
+              fontFamily: "monospace",
+              fontSize: 12,
+              color: numColor,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        num.paint(
+          canvas,
+          Offset(34 - num.width, _y(r) + (_lineH - num.height) / 2),
+        );
+      }
+      i = last + 1;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FramePainter old) => true;
 }
 
 class MobileEditor extends StatefulWidget {
@@ -74,12 +177,17 @@ class _MobileEditorState extends State<MobileEditor> {
   final FocusNode _editorFocus = FocusNode();
   final FocusNode _addFocus = FocusNode();
   final TextEditingController _addCtrl = TextEditingController();
+  final ScrollController _scroll = ScrollController();
+  TextPainter? _lastTp; // az utolsó elrendezés, a kurzor követéséhez
 
   final List<_MqItem> _mq = []; // a legrégebbi van elöl
   final List<_Snap> _undo = [];
   final List<_Snap> _redo = [];
   late _Snap _cur;
   DateTime _lastEdit = DateTime.fromMillisecondsSinceEpoch(0);
+
+  final List<_Note> _notes = [];
+  int _noteId = 0;
 
   bool _qOpen = false;
   _MqItem? _actionItem; // melyik QTask-nál van kinyitva a művelet-sor
@@ -89,6 +197,7 @@ class _MobileEditorState extends State<MobileEditor> {
     super.initState();
     _ctrl = _StyledController();
     _cur = const _Snap("", [false], 0);
+    _addFocus.addListener(() => setState(() {}));
   }
 
   @override
@@ -97,6 +206,7 @@ class _MobileEditorState extends State<MobileEditor> {
     _editorFocus.dispose();
     _addFocus.dispose();
     _addCtrl.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -109,19 +219,39 @@ class _MobileEditorState extends State<MobileEditor> {
   int _rowOf(int offset) =>
       "\n".allMatches(_ctrl.text.substring(0, offset)).length;
 
-  int _startOf(List<String> lines, int row) {
-    var o = 0;
-    for (var i = 0; i < row; i++) {
-      o += lines[i].length + 1;
-    }
-    return o;
+  // értesítés: a képernyő tetején, 1.5 mp-ig
+  void _notify(String text) {
+    final id = ++_noteId;
+    setState(() => _notes.add(_Note(id, text)));
+    Future.delayed(const Duration(milliseconds: 1500), () {
+      if (!mounted) return;
+      setState(() => _notes.removeWhere((n) => n.id == id));
+    });
   }
 
-  void _say(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      duration: const Duration(milliseconds: 1500),
-    ));
+  // a kurzor látható maradjon a görgetett területen
+  void _ensureCaret() {
+    final tp = _lastTp;
+    if (tp == null || !_scroll.hasClients) return;
+    final caretY = tp
+            .getOffsetForCaret(TextPosition(offset: _offset), Rect.zero)
+            .dy +
+        _textTop;
+    final pos = _scroll.position;
+    final top = pos.pixels;
+    final vh = pos.viewportDimension;
+    double target = top;
+    if (caretY < top + 40) {
+      target = caretY - 80;
+    } else if (caretY > top + vh - 80) {
+      target = caretY - vh + 120;
+    }
+    target = target.clamp(0.0, pos.maxScrollExtent);
+    if (target != top) _scroll.jumpTo(target);
+  }
+
+  void _afterChange() {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ensureCaret());
   }
 
   // Gépelés után: a szekció-jelölők megmaradnak; ha a sorok száma változik,
@@ -168,6 +298,7 @@ class _MobileEditorState extends State<MobileEditor> {
     _cur = _Snap(text, sec, _offset);
     _ctrl.sec = sec;
     setState(() {});
+    _afterChange();
   }
 
   // programozott változtatás: visszavonható lépés
@@ -184,6 +315,7 @@ class _MobileEditorState extends State<MobileEditor> {
       selection: TextSelection.collapsed(offset: o),
     );
     setState(() {});
+    _afterChange();
   }
 
   void _restore(_Snap s) {
@@ -196,6 +328,7 @@ class _MobileEditorState extends State<MobileEditor> {
           offset: _clampInt(s.offset, 0, s.text.length)),
     );
     setState(() {});
+    _afterChange();
   }
 
   void _undoAction() {
@@ -231,13 +364,13 @@ class _MobileEditorState extends State<MobileEditor> {
     if (base.isNotEmpty) {
       lines.insert(row + 1, base);
       sec.insert(row + 1, false);
-      return _startOf(lines, row + 1) + base.length;
+      return _lineStart(lines, row + 1) + base.length;
     }
     if (row + 1 >= lines.length) {
       lines.add("");
       sec.add(false);
     }
-    return _startOf(lines, row + 1);
+    return _lineStart(lines, row + 1);
   }
 
   void _sectionButton() {
@@ -246,11 +379,11 @@ class _MobileEditorState extends State<MobileEditor> {
     final row = _rowOf(_offset);
     final name = lines[row].trim();
     if (name.isEmpty) {
-      _say("Üres sorból nem lehet szekció");
+      _notify("Üres sorból nem lehet szekció");
       return;
     }
     final o = _makeSection(lines, sec, row);
-    _say("Szekció: $name");
+    _notify("Szekció: $name");
     _apply(lines, sec, o);
   }
 
@@ -262,7 +395,7 @@ class _MobileEditorState extends State<MobileEditor> {
     final row = _rowOf(_offset);
     lines.insertAll(row + 1, ["```", "", "```"]);
     sec.insertAll(row + 1, [false, false, false]);
-    _apply(lines, sec, _startOf(lines, row + 2));
+    _apply(lines, sec, _lineStart(lines, row + 2));
   }
 
   // ---- QTask panel ----
@@ -272,10 +405,12 @@ class _MobileEditorState extends State<MobileEditor> {
       _closeQ();
     } else {
       setState(() => _qOpen = true);
+      // megnyitáskor a hozzáadó mező kap fókuszt
+      _addFocus.requestFocus();
     }
   }
 
-  // a billentyűzet nyitva marad: a szerkesztő kapja vissza a fókuszt
+  // bezáráskor a szerkesztő kapja vissza a fókuszt, ahol volt
   void _closeQ() {
     setState(() {
       _qOpen = false;
@@ -291,7 +426,7 @@ class _MobileEditorState extends State<MobileEditor> {
     final name = (colon < 0 ? raw : raw.substring(0, colon)).trim();
     final base = colon < 0 ? "" : raw.substring(colon + 1).trim();
     if (name.isEmpty) {
-      _say("Név kötelező");
+      _notify("Név kötelező");
       return;
     }
     final replaced = _mq.any((e) => e.name == name);
@@ -300,7 +435,7 @@ class _MobileEditorState extends State<MobileEditor> {
       _mq.add(_MqItem(name, base));
       _addCtrl.clear();
     });
-    _say(replaced
+    _notify(replaced
         ? "$kPanelName frissítve: $name"
         : "$kPanelName mentve: $name");
   }
@@ -322,7 +457,7 @@ class _MobileEditorState extends State<MobileEditor> {
       _mq.remove(item);
       _actionItem = null;
     });
-    _say("$kPanelName törölve: ${item.name}");
+    _notify("$kPanelName törölve: ${item.name}");
   }
 
   // beillesztés: szekcióként a kurzor sorába, a QTask törlődik a listából
@@ -350,9 +485,9 @@ class _MobileEditorState extends State<MobileEditor> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    _ctrl.secColor = cs.primary;
-    _ctrl.codeBg = cs.surfaceContainerHighest;
-    final size = MediaQuery.sizeOf(context);
+    _ctrl.secColor = cs.onSurface;
+    _ctrl.codeColor = cs.onSurface;
+    final top = MediaQuery.paddingOf(context).top;
 
     return Scaffold(
       body: TextFieldTapRegion(
@@ -361,23 +496,9 @@ class _MobileEditorState extends State<MobileEditor> {
             Column(
               children: [
                 Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                    child: TextField(
-                      controller: _ctrl,
-                      focusNode: _editorFocus,
-                      autofocus: true,
-                      maxLines: null,
-                      expands: true,
-                      textAlignVertical: TextAlignVertical.top,
-                      keyboardType: TextInputType.multiline,
-                      style: const TextStyle(fontSize: 16, height: 1.5),
-                      decoration: const InputDecoration(
-                        border: InputBorder.none,
-                        hintText: "Írj ide…",
-                      ),
-                      onChanged: _onTyped,
-                    ),
+                  child: SingleChildScrollView(
+                    controller: _scroll,
+                    child: _buildEditor(cs),
                   ),
                 ),
                 _buildToolbar(cs),
@@ -401,14 +522,91 @@ class _MobileEditorState extends State<MobileEditor> {
                 right: 0,
                 top: 0,
                 bottom: _toolbarHeight,
-                child: Center(
-                  child: _buildQPanel(cs, size),
-                ),
+                child: Center(child: _buildQPanel(cs)),
               ),
             ],
+            // értesítések: a képernyő tetején, az író paneltől távol
+            Positioned(
+              left: 0,
+              right: 0,
+              top: top + 8,
+              child: IgnorePointer(
+                child: Column(
+                  children: [
+                    for (final n in _notes)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 4),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: cs.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          n.text,
+                          style: TextStyle(fontSize: 13, color: cs.onSurface),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           ],
         ),
       ),
+    );
+  }
+
+  // a szöveg és a kódkeretek egy rétegben: a TextPainter ugyanazt méri, mint a mező
+  Widget _buildEditor(ColorScheme cs) {
+    return LayoutBuilder(
+      builder: (ctx, c) {
+        final w = c.maxWidth;
+        final innerW = w - _textLeft - _textRight;
+        final tp = TextPainter(
+          text: _ctrl.buildTextSpan(
+              context: ctx, style: _editorStyle, withComposing: false),
+          textDirection: TextDirection.ltr,
+        )..layout(maxWidth: innerW < 0 ? 0 : innerW);
+        _lastTp = tp;
+        final h = _textTop + tp.height + 40;
+        return SizedBox(
+          width: w,
+          height: h,
+          child: Stack(
+            children: [
+              CustomPaint(
+                size: Size(w, h),
+                painter: _FramePainter(
+                  tp: tp,
+                  lines: _cur.text.split("\n"),
+                  fill: cs.surfaceContainerHighest,
+                  border: cs.outlineVariant,
+                  numColor: cs.onSurfaceVariant,
+                ),
+              ),
+              Positioned.fill(
+                child: TextField(
+                  controller: _ctrl,
+                  focusNode: _editorFocus,
+                  autofocus: true,
+                  maxLines: null,
+                  textAlignVertical: TextAlignVertical.top,
+                  keyboardType: TextInputType.multiline,
+                  style: _editorStyle,
+                  decoration: const InputDecoration(
+                    border: InputBorder.none,
+                    contentPadding: EdgeInsets.fromLTRB(
+                        _textLeft, _textTop, _textRight, _textTop),
+                    hintText: "Írj ide…",
+                  ),
+                  onChanged: _onTyped,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -463,68 +661,62 @@ class _MobileEditorState extends State<MobileEditor> {
     );
   }
 
-  Widget _buildQPanel(ColorScheme cs, Size size) {
+  // QTask panel: nincs saját háttere, csak a hozzáadó sor és a listaelemek
+  Widget _buildQPanel(ColorScheme cs) {
     final list = _mq.reversed.toList();
-    final avail = size.width - 32;
-    final width = avail < 360 ? avail : 360.0;
-    return Material(
-      color: cs.surfaceContainerHigh,
-      elevation: 6,
-      borderRadius: BorderRadius.circular(20),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: width,
-          maxHeight: size.height * 0.6,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _addCtrl,
-                      focusNode: _addFocus,
-                      textInputAction: TextInputAction.done,
-                      onSubmitted: (_) => _addQTask(),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        hintText: "Új $kPanelName (Név: alap szöveg)",
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
-                  ),
-                  ExcludeFocus(
-                    child: IconButton(
-                      tooltip: "Hozzáadás",
-                      onPressed: _addQTask,
-                      icon: const Icon(Icons.add_circle),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              if (list.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Text("Még nincs $kPanelName",
-                      style: TextStyle(color: cs.onSurfaceVariant)),
-                )
-              else
-                Flexible(
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: list.length,
-                    itemBuilder: (_, i) => _buildItem(list[i], cs),
-                  ),
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 300),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _buildAddRow(cs),
+            const SizedBox(height: 8),
+            if (list.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Text("Még nincs $kPanelName",
+                    style: TextStyle(color: cs.onSurfaceVariant)),
+              )
+            else
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: list.length,
+                  itemBuilder: (_, i) => _buildItem(list[i], cs),
                 ),
-            ],
-          ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // a hozzáadó sor ugyanolyan doboz, mint a listaelemek; fókuszban kijelölve
+  Widget _buildAddRow(ColorScheme cs) {
+    final focused = _addFocus.hasFocus;
+    return Container(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: focused ? cs.primary : Colors.transparent,
+          width: 2,
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: TextField(
+        controller: _addCtrl,
+        focusNode: _addFocus,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _addQTask(),
+        decoration: InputDecoration(
+          border: InputBorder.none,
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          hintText: "Új $kPanelName (Név: alap szöveg)",
+          hintStyle: TextStyle(color: cs.onSurfaceVariant),
         ),
       ),
     );
@@ -548,13 +740,24 @@ class _MobileEditorState extends State<MobileEditor> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(item.name,
-                    style: TextStyle(
-                        fontWeight: FontWeight.w600, color: cs.onSurface)),
-                if (item.base.isNotEmpty)
-                  Text(item.base,
-                      style: TextStyle(
-                          fontSize: 13, color: cs.onSurfaceVariant)),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(item.name,
+                        style: TextStyle(
+                            fontWeight: FontWeight.w600, color: cs.onSurface)),
+                    if (item.base.isNotEmpty) ...[
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(item.base,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 13, color: cs.onSurfaceVariant)),
+                      ),
+                    ],
+                  ],
+                ),
                 if (selected)
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
