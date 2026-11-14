@@ -7,9 +7,8 @@ import "config.dart";
 // (CustomPaint), a szöveg a mező alatt ugyanazzal a TextPainter-rel készül.
 
 const double _toolbarHeight = 48;
-const double _lineH = 24; // fontSize 16 * height 1.5
 const double _textTop = 8;
-const double _textLeft = 52; // a kódkeret és a sorszám fér ide
+const double _textLeft = 16;
 const double _textRight = 16;
 const TextStyle _editorStyle = TextStyle(fontSize: 16, height: 1.5);
 
@@ -22,8 +21,6 @@ int _lineStart(List<String> lines, int row) {
   }
   return o;
 }
-
-bool _isFence(String line) => line.trimLeft().startsWith("```");
 
 // vázlat (QTask): név és alap szöveg
 class _MqItem {
@@ -55,7 +52,6 @@ class _Note {
 class _StyledController extends TextEditingController {
   List<bool> sec = [false];
   Color secColor = Colors.white;
-  Color codeColor = Colors.white;
 
   @override
   TextSpan buildTextSpan({
@@ -65,105 +61,17 @@ class _StyledController extends TextEditingController {
   }) {
     final lines = text.split("\n");
     final children = <TextSpan>[];
-    var inCode = false;
     for (var i = 0; i < lines.length; i++) {
-      final line = lines[i];
-      final fence = _isFence(line);
-      final isCode = fence || inCode;
-      if (fence) inCode = !inCode;
       var st = style ?? _editorStyle;
       if (i < sec.length && sec[i]) {
         st = st.copyWith(
             fontWeight: FontWeight.w700, fontSize: 20, color: secColor);
       }
-      // KÓDBLOKK: IDEIGLENESEN KIKAPCSOLVA
-      // if (isCode) {
-      //   st = st.copyWith(fontFamily: "monospace", color: codeColor);
-      // }
-      final t = i < lines.length - 1 ? "$line\n" : line;
+      final t = i < lines.length - 1 ? "${lines[i]}\n" : lines[i];
       children.add(TextSpan(text: t, style: st));
     }
     return TextSpan(style: style ?? _editorStyle, children: children);
   }
-}
-
-// Kódkeret, sorszám (a bal szélen) és a nyelv (a nyitó ``` sor) rajza.
-class _FramePainter extends CustomPainter {
-  _FramePainter({
-    required this.tp,
-    required this.lines,
-    required this.fill,
-    required this.border,
-    required this.numColor,
-  });
-
-  final TextPainter tp;
-  final List<String> lines;
-  final Color fill;
-  final Color border;
-  final Color numColor;
-
-  double _y(int row) =>
-      tp.getOffsetForCaret(
-        TextPosition(offset: _lineStart(lines, row)),
-        Rect.zero,
-      ).dy +
-      _textTop;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final n = lines.length;
-    var i = 0;
-    while (i < n) {
-      if (!_isFence(lines[i])) {
-        i++;
-        continue;
-      }
-      // blokk: nyitó ``` ... záró ``` (ha nincs záró, a szöveg végéig tart)
-      final start = i;
-      var close = i + 1;
-      while (close < n && !_isFence(lines[close])) {
-        close++;
-      }
-      final last = close < n ? close : n - 1;
-      final top = _y(start);
-      final bottom = _y(last) + _lineH;
-      final rect = RRect.fromRectAndRadius(
-        Rect.fromLTRB(40, top + 2, size.width - 12, bottom - 2),
-        const Radius.circular(10),
-      );
-      canvas.drawRRect(rect, Paint()..color = fill);
-      canvas.drawRRect(
-        rect,
-        Paint()
-          ..color = border
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1,
-      );
-      // sorszámok: a nyitó sor után, a záró ``` előtt
-      for (var r = start + 1; r < close && r < n; r++) {
-        final num = TextPainter(
-          text: TextSpan(
-            text: "${r - start}",
-            style: TextStyle(
-              fontFamily: "monospace",
-              fontSize: 12,
-              color: numColor,
-            ),
-          ),
-          textDirection: TextDirection.ltr,
-        )..layout();
-        num.paint(
-          canvas,
-          Offset(34 - num.width, _y(r) + (_lineH - num.height) / 2),
-        );
-      }
-      i = last + 1;
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _FramePainter old) => true;
 }
 
 class MobileEditor extends StatefulWidget {
@@ -388,20 +296,6 @@ class _MobileEditorState extends State<MobileEditor> {
     _apply(lines, sec, o);
   }
 
-  // ---- kódblokk ----
-
-  // KÓDBLOKK: IDEIGLENESEN KIKAPCSOLVA
-  /*
-  void _codeBlock() {
-    final lines = List.of(_cur.text.split("\n"));
-    final sec = List.of(_cur.sec);
-    final row = _rowOf(_offset);
-    lines.insertAll(row + 1, ["```", "", "```"]);
-    sec.insertAll(row + 1, [false, false, false]);
-    _apply(lines, sec, _lineStart(lines, row + 2));
-  }
-  */
-
   // ---- QTask panel ----
 
   void _toggleQ() {
@@ -490,7 +384,6 @@ class _MobileEditorState extends State<MobileEditor> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     _ctrl.secColor = cs.onSurface;
-    _ctrl.codeColor = cs.onSurface;
     final top = MediaQuery.paddingOf(context).top;
 
     return Scaffold(
@@ -583,17 +476,6 @@ class _MobileEditorState extends State<MobileEditor> {
           height: h,
           child: Stack(
             children: [
-              // KÓDBLOKK: IDEIGLENESEN KIKAPCSOLVA
-              // CustomPaint(
-              //   size: Size(w, h),
-              //   painter: _FramePainter(
-              //     tp: tp,
-              //     lines: _cur.text.split("\n"),
-              //     fill: cs.surfaceContainerHighest,
-              //     border: cs.outlineVariant,
-              //     numColor: cs.onSurfaceVariant,
-              //   ),
-              // ),
               Positioned.fill(
                 child: TextField(
                   controller: _ctrl,
@@ -649,8 +531,6 @@ class _MobileEditorState extends State<MobileEditor> {
                   ),
                 ),
               ),
-              // KÓDBLOKK: IDEIGLENESEN KIKAPCSOLVA
-              // _toolButton(Icons.code, "Kódblokk", _codeBlock),
             ],
           ),
         ),

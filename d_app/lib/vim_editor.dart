@@ -323,8 +323,6 @@ class _VimEditorState extends State<VimEditor> {
       if (p == "d" && ch == "d") _deleteLines(_row, last);
       if (p == "y" && ch == "y") _yankLines(_row, last);
       if (p == "m" && ch == "s") _makeSection(_row);
-      // KÓDBLOKK: IDEIGLENESEN KIKAPCSOLVA
-      // if (p == "m" && ch == "c") _insertCodeBlock();
       if (p == "m" && ch == "q") _startMq();
       if (p == "m" && ch == "w") _toggleMw();
       // SZÍNEK: ideiglenesen kikapcsolva
@@ -436,30 +434,6 @@ class _VimEditorState extends State<VimEditor> {
   //   _col += before.length;
   //   _mode = _Mode.insert;
   // }
-
-  void _insertCodeBlock() {
-    _insertLine(_row + 1, "```");
-    _insertLine(_row + 2, "");
-    _insertLine(_row + 3, "```");
-    _row += 2;
-    _col = 0;
-    _mode = _Mode.insert;
-  }
-
-  // melyik sor van kódblokkban (a ``` sorok is, ezek jelzik a határt)
-  List<bool> _codeFlags() {
-    final flags = List<bool>.filled(_lines.length, false);
-    var open = false;
-    for (var i = 0; i < _lines.length; i++) {
-      if (_lines[i].trimLeft().startsWith("```")) {
-        flags[i] = true;
-        open = !open;
-      } else {
-        flags[i] = open;
-      }
-    }
-    return flags;
-  }
 
   void _handleVisual(KeyEvent event) {
     final key = event.logicalKey;
@@ -758,7 +732,6 @@ class _VimEditorState extends State<VimEditor> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final code = _codeFlags();
     return Focus(
       focusNode: _focus,
       onKeyEvent: _onKey,
@@ -774,7 +747,7 @@ class _VimEditorState extends State<VimEditor> {
                   child: ListView(
                     children: [
                       for (var i = 0; i < _lines.length; i++)
-                        _buildRow(i, cs, code),
+                        _buildRow(i, cs),
                     ],
                   ),
                 ),
@@ -798,24 +771,12 @@ class _VimEditorState extends State<VimEditor> {
     );
   }
 
-  Widget _buildRow(int i, ColorScheme cs, List<bool> code) {
-    // KÓDBLOKK: IDEIGLENESEN KIKAPCSOLVA (a kódkeret és a mono szöveg kikapcsolva)
-    const inCode = false;
-    // a kódkeret: a blokk első és utolsó során vízszintes vonal, oldalt függőleges
-    final first = inCode && (i == 0 || !code[i - 1]);
-    final last = inCode && (i == code.length - 1 || !code[i + 1]);
-    final frameSide = BorderSide(color: cs.outlineVariant, width: 1);
+  Widget _buildRow(int i, ColorScheme cs) {
     final isCur = i == _row;
     final isSec = _sec[i];
     final size = isSec ? _fontSize * 1.5 : _fontSize;
     final weight = isSec ? FontWeight.w700 : FontWeight.w400;
     final base = GoogleFonts.inter(
-      fontSize: size,
-      height: _lineHeight,
-      color: cs.onSurface,
-      fontWeight: weight,
-    );
-    final mono = GoogleFonts.jetBrainsMono(
       fontSize: size,
       height: _lineHeight,
       color: cs.onSurface,
@@ -846,22 +807,9 @@ class _VimEditorState extends State<VimEditor> {
         ),
         Expanded(
           child: Container(
-            margin: inCode ? const EdgeInsets.only(right: 16) : null,
-            decoration: inCode
-                ? BoxDecoration(
-                    color: cs.surfaceContainerHighest,
-                    border: Border(
-                      left: frameSide,
-                      right: frameSide,
-                      top: first ? frameSide : BorderSide.none,
-                      bottom: last ? frameSide : BorderSide.none,
-                    ),
-                  )
-                : null,
-            padding: inCode ? const EdgeInsets.symmetric(horizontal: 8) : null,
             child: isCur && !_mwFocus
-                ? _buildCursorLine(inCode ? mono : base)
-                : Text(_lines[i], style: inCode ? mono : base),
+                ? _buildCursorLine(base)
+                : Text(_lines[i], style: base),
           ),
         ),
       ],
