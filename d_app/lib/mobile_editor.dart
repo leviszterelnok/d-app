@@ -543,8 +543,7 @@ class _MobileEditorState extends State<MobileEditor> {
         ),
       ),
         ),
-      ),
-    );
+      );
   }
 
   // ExcludeFocus: a gomb nem veszi el a fókuszt, így a billentyűzet nyitva marad
