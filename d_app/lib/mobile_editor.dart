@@ -514,7 +514,11 @@ class _MobileEditorState extends State<MobileEditor> {
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: _closeQ,
-                  child: const SizedBox.expand(),
+                  // a háttér homályosodik, hogy a QTask panel elváljon tőle
+                  child: const ColoredBox(
+                    color: Color(0x73000000),
+                    child: SizedBox.expand(),
+                  ),
                 ),
               ),
               Positioned(
@@ -701,8 +705,8 @@ class _MobileEditorState extends State<MobileEditor> {
         color: cs.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: focused ? cs.primary : Colors.transparent,
-          width: 2,
+          color: focused ? cs.primary : cs.outlineVariant,
+          width: focused ? 2 : 1,
         ),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -728,7 +732,10 @@ class _MobileEditorState extends State<MobileEditor> {
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Material(
         color: cs.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(14),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: cs.outlineVariant),
+        ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => _insertQTask(item),
