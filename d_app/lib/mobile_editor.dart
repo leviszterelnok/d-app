@@ -502,9 +502,16 @@ class _MobileEditorState extends State<MobileEditor> {
   }
 
   Widget _buildToolbar(ColorScheme cs) {
-    return Material(
-      color: cs.surfaceContainerHigh,
-      child: SafeArea(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+      child: Material(
+        color: cs.surfaceContainerHigh,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: Colors.black, width: 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: SafeArea(
         top: false,
         child: SizedBox(
           height: _toolbarHeight,
@@ -533,6 +540,8 @@ class _MobileEditorState extends State<MobileEditor> {
               ),
             ],
           ),
+        ),
+      ),
         ),
       ),
     );
