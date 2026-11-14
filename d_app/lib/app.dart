@@ -1,5 +1,7 @@
+import "package:flutter/foundation.dart";
 import "package:flutter/material.dart";
 
+import "mobile_editor.dart";
 import "vim_editor.dart";
 
 class MyApp extends StatelessWidget {
@@ -25,8 +27,11 @@ class EditorPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
-      body: VimEditor(),
+    // Mobilon egyszerű szövegmező (billentyűzet nyílik), asztalon a vim-szerkesztő.
+    final mobile = defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    return Scaffold(
+      body: mobile ? const MobileEditor() : const VimEditor(),
     );
   }
 }
