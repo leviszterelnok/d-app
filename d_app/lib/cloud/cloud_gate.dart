@@ -5,7 +5,7 @@ import "dart:math";
 import "package:crypto/crypto.dart";
 import "package:flutter/material.dart";
 
-import "drive_storage.dart";
+import "pcloud_api.dart";
 
 // Prototípus: bejelentkezés → PIN (beállítás vagy megadás) → napló.
 // Útvonalak a pCloud gyökerében.
@@ -24,7 +24,7 @@ class CloudGate extends StatefulWidget {
 }
 
 class _CloudGateState extends State<CloudGate> {
-  final _api = DriveStorage();
+  final _api = PCloudApi();
   _Step _step = _Step.login;
   bool _busy = false;
   String? _error;
@@ -55,7 +55,6 @@ class _CloudGateState extends State<CloudGate> {
     switch (_step) {
       case _Step.login:
         return _LoginForm(onSubmit: _login, error: _error);
-
       case _Step.pinSetup:
         return _PinForm(
           title: "Új PIN (4+ számjegy)",
@@ -89,9 +88,9 @@ class _CloudGateState extends State<CloudGate> {
     }
   }
 
-  Future<void> _login() {
+  Future<void> _login(String email, String password) {
     return _run(() async {
-      await _api.login();
+      await _api.login(email, password);
       await _api.createFolder(kDir);
       await _api.createFolder(kProfileDir);
       final pin = await _api.readText(kPinPath);
@@ -109,7 +108,7 @@ class _CloudGateState extends State<CloudGate> {
   Future<void> _setPin(String pin) {
     return _run(() async {
       if (!RegExp(r"^\d{4,}$").hasMatch(pin)) {
-        throw CloudException("A PIN legalább 4 számjegy legyen");
+        throw PCloudException(0, "A PIN legalább 4 számjegy legyen");
       }
       final salt = _newSalt();
       final hash = _hash(pin, salt);
@@ -123,7 +122,7 @@ class _CloudGateState extends State<CloudGate> {
   Future<void> _checkPin(String pin) {
     return _run(() async {
       if (_hash(pin, _pinSalt) != _pinHash) {
-        throw CloudException("Hibás PIN");
+        throw PCloudException(0, "Hibás PIN");
       }
       _step = _Step.diary;
     });
@@ -139,11 +138,26 @@ class _CloudGateState extends State<CloudGate> {
   }
 }
 
-class _LoginForm extends StatelessWidget {
+class _LoginForm extends StatefulWidget {
   const _LoginForm({required this.onSubmit, this.error});
 
-  final Future<void> Function() onSubmit;
+  final Future<void> Function(String email, String password) onSubmit;
   final String? error;
+
+  @override
+  State<_LoginForm> createState() => _LoginFormState();
+}
+
+class _LoginFormState extends State<_LoginForm> {
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+
+  @override
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -151,15 +165,32 @@ class _LoginForm extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text("Bejelentkezés Google-lal", style: Theme.of(context).textTheme.titleLarge),
+        Text("pCloud bejelentkezés", style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 16),
-        if (error != null) ...[
-          Text(error!, style: const TextStyle(color: Colors.redAccent)),
-          const SizedBox(height: 16),
+        TextField(
+          controller: _email,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(labelText: "E-mail"),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _password,
+          obscureText: true,
+          decoration: const InputDecoration(labelText: "Jelszó"),
+          onSubmitted: (_) => _submit(),
+        ),
+        if (widget.error != null) ...[
+          const SizedBox(height: 8),
+          Text(widget.error!, style: const TextStyle(color: Colors.redAccent)),
         ],
-        FilledButton(onPressed: () => onSubmit(), child: const Text("Belépés Google-lal")),
+        const SizedBox(height: 16),
+        FilledButton(onPressed: _submit, child: const Text("Belépés")),
       ],
     );
+  }
+
+  void _submit() {
+    widget.onSubmit(_email.text.trim(), _password.text);
   }
 }
 
@@ -243,7 +274,7 @@ class _PinFormState extends State<_PinForm> {
 class DiaryView extends StatefulWidget {
   const DiaryView({super.key, required this.api});
 
-  final DriveStorage api;
+  final PCloudApi api;
 
   @override
   State<DiaryView> createState() => _DiaryViewState();
