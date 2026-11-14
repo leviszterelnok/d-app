@@ -1,7 +1,6 @@
 import "package:flutter/foundation.dart";
 import "package:flutter/material.dart";
 
-import "cloud/cloud_gate.dart";
 import "mobile_editor.dart";
 import "vim_editor.dart";
 
@@ -18,7 +17,7 @@ class MyApp extends StatelessWidget {
         useMaterial3: true,
         colorSchemeSeed: Colors.blueGrey,
       ),
-      home: const CloudGate(),
+      home: const EditorPage(),
     );
   }
 }
