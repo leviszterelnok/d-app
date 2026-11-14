@@ -25,13 +25,21 @@ class PCloudApi {
   bool get isLoggedIn => _auth != null;
 
   Future<void> login(String email, String password) async {
-    final body = await _getJson("userinfo", {
+    final params = {
       "getauth": "1",
       "username": email,
       "password": password,
-    });
+    };
+    Map<String, dynamic> body;
+    try {
+      body = await _getJson("userinfo", params);
+    } on PCloudException catch (e) {
+      // Európai fiókok más hoston érhetők el; 2000 = sikertelen belépés.
+      if (e.code != 2000) rethrow;
+      _host = "eapi.pcloud.com";
+      body = await _getJson("userinfo", params);
+    }
     _auth = body["auth"] as String;
-    // EU-s fiókokhoz másik API host kell.
     if (body["locationid"] == 2) {
       _host = "eapi.pcloud.com";
     }
