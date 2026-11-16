@@ -620,6 +620,11 @@ class _MobileEditorState extends State<MobileEditor> {
     );
   }
 
+  // szűkebb gombpadding, hogy a három művelet egy sorban férjen el
+  static final ButtonStyle _qActionStyle = TextButton.styleFrom(
+    padding: const EdgeInsets.symmetric(horizontal: 6),
+  );
+
   Widget _buildItem(_MqItem item, ColorScheme cs) {
     final selected = identical(_actionItem, item);
     return Padding(
@@ -660,23 +665,26 @@ class _MobileEditorState extends State<MobileEditor> {
                   ],
                 ),
                 if (selected)
-                  Wrap(
-                    alignment: WrapAlignment.end,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       ExcludeFocus(
                         child: TextButton(
+                          style: _qActionStyle,
                           onPressed: () => _insertQTask(item),
                           child: const Text("Beillesztés"),
                         ),
                       ),
                       ExcludeFocus(
                         child: TextButton(
+                          style: _qActionStyle,
                           onPressed: () => _editQTask(item),
                           child: const Text("Szerkesztés"),
                         ),
                       ),
                       ExcludeFocus(
                         child: TextButton(
+                          style: _qActionStyle,
                           onPressed: () => _deleteQTask(item),
                           child: const Text("Törlés"),
                         ),
