@@ -1,6 +1,8 @@
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 
+import "../cloud/open_url.dart";
+
 // Közös váz a belépési képernyőknek.
 class _AuthFrame extends StatelessWidget {
   const _AuthFrame({
@@ -52,9 +54,15 @@ class _AuthFrame extends StatelessWidget {
 
 // 1. Fiók összekötése (Google-bejelentkezés).
 class ConnectAccountScreen extends StatefulWidget {
-  const ConnectAccountScreen({super.key, required this.onConnect});
+  const ConnectAccountScreen({
+    super.key,
+    required this.browsers,
+    required this.onConnect,
+  });
 
-  final Future<void> Function() onConnect;
+  // Linuxon a telepített böngészők; üres, ha nincs választó.
+  final List<Browser> browsers;
+  final Future<void> Function(UrlOpener open) onConnect;
 
   @override
   State<ConnectAccountScreen> createState() => _ConnectAccountScreenState();
@@ -63,9 +71,32 @@ class ConnectAccountScreen extends StatefulWidget {
 class _ConnectAccountScreenState extends State<ConnectAccountScreen> {
   bool _busy = false;
 
+  // Linuxon először böngésző-választó; más platformon az alapértelmezett.
   Future<void> _connect() async {
+    var opener = defaultOpener;
+    if (widget.browsers.isNotEmpty) {
+      final choice = await showDialog<int>(
+        context: context,
+        builder: (ctx) => SimpleDialog(
+          title: const Text("Melyik böngészőben jelentkezz be?"),
+          children: [
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, -1),
+              child: const Text("Alapértelmezett"),
+            ),
+            for (var i = 0; i < widget.browsers.length; i++)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, i),
+                child: Text(widget.browsers[i].name),
+              ),
+          ],
+        ),
+      );
+      if (choice == null) return; // bezárva
+      if (choice >= 0) opener = widget.browsers[choice].open;
+    }
     setState(() => _busy = true);
-    await widget.onConnect();
+    await widget.onConnect(opener);
     if (mounted) setState(() => _busy = false);
   }
 

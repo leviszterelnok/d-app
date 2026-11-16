@@ -4,10 +4,9 @@ import "dart:math";
 
 import "package:crypto/crypto.dart";
 import "package:http/http.dart" as http;
-import "package:url_launcher/url_launcher.dart";
-
 import "../config.dart";
 import "../secret.dart";
+import "open_url.dart";
 
 const _scope = "https://www.googleapis.com/auth/drive.file";
 const _authUrl = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -23,7 +22,7 @@ class GoogleSession {
   DateTime _accessExpiry = DateTime.fromMillisecondsSinceEpoch(0);
 
   // Új összekötés: böngészőben bejelentkezés, a válasz a helyi porton érkezik.
-  static Future<GoogleSession> connect() async {
+  static Future<GoogleSession> connect(UrlOpener open) async {
     if (kGoogleClientSecret.isEmpty) {
       throw StateError("Hiányzik a GOOGLE_CLIENT_SECRET (lásd store.sh).");
     }
@@ -44,7 +43,7 @@ class GoogleSession {
       "access_type": "offline",
       "prompt": "consent",
     });
-    await launchUrl(url, mode: LaunchMode.externalApplication);
+    await open(url);
 
     final String? code;
     try {

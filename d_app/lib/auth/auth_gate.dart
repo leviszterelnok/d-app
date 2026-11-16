@@ -6,6 +6,7 @@ import "package:path_provider/path_provider.dart";
 
 import "../cloud/drive_client.dart";
 import "../cloud/google_session.dart";
+import "../cloud/open_url.dart";
 import "auth_screens.dart";
 
 enum _Stage { loading, connect, pinSetup, pinLock, done, error }
@@ -32,6 +33,7 @@ class _AuthGateState extends State<AuthGate> {
   String _error = "";
   DriveClient? _drive;
   String? _pin; // a Drive-on tárolt PIN, belépéskor ehhez hasonlítunk
+  List<Browser> _browsers = const []; // Linuxon a böngésző-választóhoz
 
   @override
   void initState() {
@@ -44,6 +46,8 @@ class _AuthGateState extends State<AuthGate> {
     try {
       final token = await _readRefreshToken();
       if (token == null) {
+        _browsers = await linuxBrowsers();
+        if (!mounted) return;
         setState(() => _stage = _Stage.connect);
         return;
       }
@@ -54,10 +58,10 @@ class _AuthGateState extends State<AuthGate> {
   }
 
   // Összekötés: böngésző, majd a token helyi mentése.
-  Future<void> _connect() async {
+  Future<void> _connect(UrlOpener open) async {
     setState(() => _stage = _Stage.loading);
     try {
-      final session = await GoogleSession.connect();
+      final session = await GoogleSession.connect(open);
       await _saveRefreshToken(session.refreshToken);
       await _enter(session);
     } catch (e) {
@@ -129,7 +133,7 @@ class _AuthGateState extends State<AuthGate> {
       case _Stage.loading:
         return const Scaffold(body: Center(child: CircularProgressIndicator()));
       case _Stage.connect:
-        return ConnectAccountScreen(onConnect: _connect);
+        return ConnectAccountScreen(browsers: _browsers, onConnect: _connect);
       case _Stage.pinSetup:
         return PinSetupScreen(onSaved: _savePin);
       case _Stage.pinLock:
