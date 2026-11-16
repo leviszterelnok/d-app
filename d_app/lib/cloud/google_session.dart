@@ -6,6 +6,7 @@ import "package:crypto/crypto.dart";
 import "package:http/http.dart" as http;
 import "../config.dart";
 import "../secret.dart";
+import "http_client.dart";
 import "open_url.dart";
 
 const _scope = "https://www.googleapis.com/auth/drive.file";
@@ -59,7 +60,7 @@ class GoogleSession {
     }
     if (code == null) throw StateError("Nem érkezett kód a Google-től.");
 
-    final res = await http.post(Uri.parse(_tokenUrl), body: {
+    final res = await sharedHttp.post(Uri.parse(_tokenUrl), body: {
       "client_id": kGoogleClientId,
       "client_secret": kGoogleClientSecret,
       "code": code,
@@ -79,7 +80,7 @@ class GoogleSession {
     if (cached != null && DateTime.now().isBefore(_accessExpiry)) {
       return cached;
     }
-    final res = await http.post(Uri.parse(_tokenUrl), body: {
+    final res = await sharedHttp.post(Uri.parse(_tokenUrl), body: {
       "client_id": kGoogleClientId,
       "client_secret": kGoogleClientSecret,
       "refresh_token": refreshToken,

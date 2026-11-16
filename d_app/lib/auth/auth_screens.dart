@@ -2,6 +2,7 @@ import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 
 import "../cloud/open_url.dart";
+import "../widgets/copyable_error.dart";
 
 // Közös váz a belépési képernyőknek.
 class _AuthFrame extends StatelessWidget {
@@ -286,8 +287,10 @@ class AuthErrorScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return _AuthFrame(
       title: "Nem sikerült a kapcsolódás",
-      subtitle: message,
+      subtitle: "Próbáld újra, vagy kösd össze újra a fiókot.",
       children: [
+        CopyableError(message: message),
+        const SizedBox(height: 16),
         FilledButton(
           onPressed: onRetry,
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),

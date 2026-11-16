@@ -1,5 +1,6 @@
 import "dart:async";
 import "dart:convert";
+import "dart:io";
 
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
@@ -7,6 +8,7 @@ import "package:google_fonts/google_fonts.dart";
 
 import "cloud/drive_client.dart";
 import "config.dart";
+import "widgets/copyable_error.dart";
 
 // Drive-on, a "D" mappán belül (lásd DriveClient).
 const _journalPath = "appdata/napló/napló.json";
@@ -76,10 +78,15 @@ class _VimEditorState extends State<VimEditor> {
   // perzisztencia: betöltés után mentünk, betöltési hiba esetén soha
   bool _loaded = false;
   String? _loadError;
+  String? _saveError; // utolsó mentési hiba, amíg nincs sikeres mentés
   Timer? _saveTimer;
-  Future<void> _saveChain = Future.value();
+  Future<bool> _saveChain = Future.value(true); // a mentések sorban futnak
   String _savedJournal = "";
   String _savedQt = "";
+
+  // parancssor (":"), a státuszsorban jelenik meg
+  bool _cmdMode = false;
+  String _cmdBuf = "";
 
   @override
   void initState() {
@@ -253,7 +260,9 @@ class _VimEditorState extends State<VimEditor> {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     if (!_loaded) return KeyEventResult.handled; // betöltés előtt nem írunk
     setState(() {
-      if (_mqInput) {
+      if (_cmdMode) {
+        _handleCmd(event);
+      } else if (_mqInput) {
         _handleMq(event);
       } else if (_mwFocus) {
         _handleMw(event);
@@ -357,6 +366,10 @@ class _VimEditorState extends State<VimEditor> {
     }
 
     switch (ch) {
+      case ":":
+        _cmdMode = true;
+        _cmdBuf = "";
+        break;
       case "h":
         _col -= n;
         break;
@@ -739,6 +752,61 @@ class _VimEditorState extends State<VimEditor> {
     }
   }
 
+  // ---- parancssor: :q, :wq, :wqa, :qa, :w ----
+
+  void _handleCmd(KeyEvent event) {
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      _cmdMode = false;
+      _cmdBuf = "";
+      return;
+    }
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      final cmd = _cmdBuf.trim();
+      _cmdMode = false;
+      _cmdBuf = "";
+      _runCmd(cmd);
+      return;
+    }
+    if (key == LogicalKeyboardKey.backspace) {
+      if (_cmdBuf.isEmpty) {
+        _cmdMode = false;
+      } else {
+        _cmdBuf = _cmdBuf.substring(0, _cmdBuf.length - 1);
+      }
+      return;
+    }
+    final ch = event.character;
+    if (ch != null && ch.isNotEmpty && ch.codeUnitAt(0) >= 0x20) {
+      _cmdBuf += ch;
+    }
+  }
+
+  void _runCmd(String cmd) {
+    switch (cmd) {
+      case "w":
+        // a mentés úgyis automatikus, a :w csak mentést indít
+        _flushAll();
+        break;
+      case "q":
+      case "qa":
+      case "wq":
+      case "wqa":
+        _quit();
+        break;
+      default:
+        _notify("Ismeretlen parancs: :$cmd");
+    }
+  }
+
+  // Kilépés csak a mentés után. Ha a mentés nem sikerül, az app nyitva marad,
+  // a hiba a képernyőn látszik, így nem vész el semmi.
+  Future<void> _quit() async {
+    final ok = await _flushAll();
+    if (ok) exit(0);
+  }
+
   // ---- perzisztencia: napló és QTask a Drive-on ----
 
   String _journalJson() => jsonEncode({"lines": _lines, "sec": _sec});
@@ -749,8 +817,10 @@ class _VimEditorState extends State<VimEditor> {
 
   Future<void> _load() async {
     try {
-      final j = await widget.drive.read(_journalPath);
-      final q = await widget.drive.read(_qtaskPath);
+      final [j, q] = await Future.wait([
+        widget.drive.read(_journalPath),
+        widget.drive.read(_qtaskPath),
+      ]);
       if (!mounted) return;
       if (j != null) {
         final m = jsonDecode(j) as Map<String, dynamic>;
@@ -789,11 +859,17 @@ class _VimEditorState extends State<VimEditor> {
 
   // Sorban futnak, hogy két írás ne előzze meg egymást.
   void _save() {
-    _saveTimer?.cancel();
-    _saveChain = _saveChain.then((_) => _doSave());
+    _flushAll();
   }
 
-  Future<void> _doSave() async {
+  // Azonnali mentés; a visszatérési érték: sikerült-e (minden írás lement).
+  Future<bool> _flushAll() {
+    _saveTimer?.cancel();
+    _saveChain = _saveChain.then((_) => _doSave());
+    return _saveChain;
+  }
+
+  Future<bool> _doSave() async {
     final j = _journalJson();
     final q = _qtaskJson();
     try {
@@ -805,8 +881,11 @@ class _VimEditorState extends State<VimEditor> {
         await widget.drive.write(_qtaskPath, q);
         _savedQt = q;
       }
+      if (mounted && _saveError != null) setState(() => _saveError = null);
+      return true;
     } catch (e) {
-      if (mounted) setState(() => _notify("Mentési hiba: $e"));
+      if (mounted) setState(() => _saveError = "Mentési hiba: $e");
+      return false;
     }
   }
 
@@ -832,8 +911,8 @@ class _VimEditorState extends State<VimEditor> {
               ? const CircularProgressIndicator()
               : Padding(
                   padding: const EdgeInsets.all(24),
-                  child: Text("Nem sikerült betölteni: $_loadError",
-                      textAlign: TextAlign.center),
+                  child: CopyableError(
+                      message: "Nem sikerült betölteni: $_loadError"),
                 ),
         ),
       );
@@ -872,6 +951,13 @@ class _VimEditorState extends State<VimEditor> {
                 ),
               ),
             Positioned(right: 8, top: 8, child: _buildNotes(cs)),
+            if (_saveError != null)
+              Positioned(
+                left: 8,
+                right: 8,
+                bottom: 32,
+                child: CopyableError(message: _saveError!),
+              ),
           ],
         ),
       ),
@@ -1133,7 +1219,7 @@ class _VimEditorState extends State<VimEditor> {
             ),
           ),
           const Spacer(),
-          Text(_pending, style: style),
+          Text(_cmdMode ? ":$_cmdBuf" : _pending, style: style),
           const SizedBox(width: 12),
           Text(kPanelName, style: style),
         ],

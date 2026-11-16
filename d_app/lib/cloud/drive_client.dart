@@ -3,6 +3,7 @@ import "dart:convert";
 import "package:http/http.dart" as http;
 
 import "google_session.dart";
+import "http_client.dart";
 
 const _folderMime = "application/vnd.google-apps.folder";
 
@@ -12,7 +13,9 @@ class DriveClient {
   DriveClient(this.session);
 
   final GoogleSession session;
-  final Map<String, String> _folderIds = {}; // teljes útvonal → mappa-id
+  // teljes útvonal → mappa-id (Future, hogy párhuzamos hívásnál se
+  // hozzunk létre kétszer ugyanazt a mappát)
+  final Map<String, Future<String>> _folderIds = {};
 
   Future<Map<String, String>> _auth() async =>
       {"Authorization": "Bearer ${await session.accessToken()}"};
@@ -23,7 +26,7 @@ class DriveClient {
     final parent = await _folder(dir);
     final id = await _findId(name, parent, folder: false);
     if (id == null) return null;
-    final res = await http.get(
+    final res = await sharedHttp.get(
       Uri.https("www.googleapis.com", "/drive/v3/files/$id", {"alt": "media"}),
       headers: await _auth(),
     );
@@ -37,7 +40,7 @@ class DriveClient {
     final parent = await _folder(dir);
     final id = await _findId(name, parent, folder: false) ??
         await _create(name, parent, folder: false);
-    final res = await http.patch(
+    final res = await sharedHttp.patch(
       Uri.https("www.googleapis.com", "/upload/drive/v3/files/$id",
           {"uploadType": "media"}),
       headers: {
@@ -57,16 +60,19 @@ class DriveClient {
   }
 
   // Mappa megkeresése vagy létrehozása, a szülőkön végigmenve.
-  Future<String> _folder(String full) async {
-    final cached = _folderIds[full];
-    if (cached != null) return cached;
-    final i = full.lastIndexOf("/");
-    final parentId = i < 0 ? "root" : await _folder(full.substring(0, i));
-    final name = i < 0 ? full : full.substring(i + 1);
-    final id = await _findId(name, parentId, folder: true) ??
-        await _create(name, parentId, folder: true);
-    _folderIds[full] = id;
-    return id;
+  Future<String> _folder(String full) {
+    return _folderIds.putIfAbsent(full, () async {
+      try {
+        final i = full.lastIndexOf("/");
+        final parentId = i < 0 ? "root" : await _folder(full.substring(0, i));
+        final name = i < 0 ? full : full.substring(i + 1);
+        return await _findId(name, parentId, folder: true) ??
+            await _create(name, parentId, folder: true);
+      } catch (_) {
+        _folderIds.remove(full); // hiba után a következő hívás újrapróbálja
+        rethrow;
+      }
+    });
   }
 
   Future<String?> _findId(String name, String parentId,
@@ -75,7 +81,7 @@ class DriveClient {
     final mime = folder ? "=" : "!=";
     final q = "name = '$safe' and '$parentId' in parents and trashed = false "
         "and mimeType $mime '$_folderMime'";
-    final res = await http.get(
+    final res = await sharedHttp.get(
       Uri.https("www.googleapis.com", "/drive/v3/files",
           {"q": q, "fields": "files(id)"}),
       headers: await _auth(),
@@ -87,7 +93,7 @@ class DriveClient {
 
   Future<String> _create(String name, String parentId,
       {required bool folder}) async {
-    final res = await http.post(
+    final res = await sharedHttp.post(
       Uri.https("www.googleapis.com", "/drive/v3/files", {"fields": "id"}),
       headers: {...await _auth(), "Content-Type": "application/json"},
       body: jsonEncode({
