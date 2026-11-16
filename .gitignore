@@ -56,3 +56,6 @@ target/
 # Helyi Flutter-projekt (app/) és deploy kimenet (dist/)
 /app/
 /dist/
+
+# store.sh által generált kliens-titok
+d_app/lib/secret.dart
