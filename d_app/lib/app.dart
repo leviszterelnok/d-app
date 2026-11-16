@@ -2,6 +2,7 @@ import "package:flutter/foundation.dart";
 import "package:flutter/material.dart";
 
 import "auth/auth_gate.dart";
+import "cloud/drive_client.dart";
 import "mobile_editor.dart";
 import "vim_editor.dart";
 
@@ -18,13 +19,15 @@ class MyApp extends StatelessWidget {
         useMaterial3: true,
         colorSchemeSeed: Colors.blueGrey,
       ),
-      home: const AuthGate(child: EditorPage()),
+      home: AuthGate(builder: (drive) => EditorPage(drive: drive)),
     );
   }
 }
 
 class EditorPage extends StatelessWidget {
-  const EditorPage({super.key});
+  const EditorPage({super.key, required this.drive});
+
+  final DriveClient drive;
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +35,7 @@ class EditorPage extends StatelessWidget {
     final mobile = defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS;
     return Scaffold(
-      body: mobile ? const MobileEditor() : const VimEditor(),
+      body: mobile ? const MobileEditor() : VimEditor(drive: drive),
     );
   }
 }

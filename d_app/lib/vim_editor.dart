@@ -1,8 +1,16 @@
+import "dart:async";
+import "dart:convert";
+
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:google_fonts/google_fonts.dart";
 
+import "cloud/drive_client.dart";
 import "config.dart";
+
+// Drive-on, a "D" mappán belül (lásd DriveClient).
+const _journalPath = "appdata/napló/napló.json";
+const _qtaskPath = "appdata/napló/qtask.json";
 
 enum _Mode { normal, insert, visual }
 
@@ -23,7 +31,9 @@ class _Note {
 }
 
 class VimEditor extends StatefulWidget {
-  const VimEditor({super.key});
+  const VimEditor({super.key, required this.drive});
+
+  final DriveClient drive;
 
   @override
   State<VimEditor> createState() => _VimEditorState();
@@ -63,9 +73,18 @@ class _VimEditorState extends State<VimEditor> {
   final List<_Note> _notes = [];
   int _noteId = 0;
 
+  // perzisztencia: betöltés után mentünk, betöltési hiba esetén soha
+  bool _loaded = false;
+  String? _loadError;
+  Timer? _saveTimer;
+  Future<void> _saveChain = Future.value();
+  String _savedJournal = "";
+  String _savedQt = "";
+
   @override
   void initState() {
     super.initState();
+    _load();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focus.requestFocus();
     });
@@ -73,6 +92,8 @@ class _VimEditorState extends State<VimEditor> {
 
   @override
   void dispose() {
+    _saveTimer?.cancel();
+    if (_loaded) _save(); // kilépéskor az utolsó változást is elmentjük
     _focus.dispose();
     super.dispose();
   }
@@ -230,6 +251,7 @@ class _VimEditorState extends State<VimEditor> {
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (!_loaded) return KeyEventResult.handled; // betöltés előtt nem írunk
     setState(() {
       if (_mqInput) {
         _handleMq(event);
@@ -249,6 +271,7 @@ class _VimEditorState extends State<VimEditor> {
       _syncSections();
     });
     _ensureVisible();
+    _scheduleSave();
     return KeyEventResult.handled;
   }
 
@@ -716,6 +739,77 @@ class _VimEditorState extends State<VimEditor> {
     }
   }
 
+  // ---- perzisztencia: napló és QTask a Drive-on ----
+
+  String _journalJson() => jsonEncode({"lines": _lines, "sec": _sec});
+
+  String _qtaskJson() => jsonEncode([
+        for (final e in _mq) {"name": e.name, "base": e.base},
+      ]);
+
+  Future<void> _load() async {
+    try {
+      final j = await widget.drive.read(_journalPath);
+      final q = await widget.drive.read(_qtaskPath);
+      if (!mounted) return;
+      if (j != null) {
+        final m = jsonDecode(j) as Map<String, dynamic>;
+        final lines = List<String>.from(m["lines"] as List);
+        final sec = List<bool>.from(m["sec"] as List);
+        _lines = lines.isEmpty ? [""] : lines;
+        _sec = sec.length == _lines.length
+            ? sec
+            : List<bool>.filled(_lines.length, false);
+      }
+      if (q != null) {
+        final items = jsonDecode(q) as List;
+        _mq
+          ..clear()
+          ..addAll([
+            for (final e in items)
+              _MqItem(e["name"] as String, e["base"] as String),
+          ]);
+      }
+      _savedJournal = _journalJson();
+      _savedQt = _qtaskJson();
+      setState(() => _loaded = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _focus.requestFocus();
+      });
+    } catch (e) {
+      if (mounted) setState(() => _loadError = e.toString());
+    }
+  }
+
+  // Változás után 0,8 mp nyugalom, aztán mentés.
+  void _scheduleSave() {
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 800), _save);
+  }
+
+  // Sorban futnak, hogy két írás ne előzze meg egymást.
+  void _save() {
+    _saveTimer?.cancel();
+    _saveChain = _saveChain.then((_) => _doSave());
+  }
+
+  Future<void> _doSave() async {
+    final j = _journalJson();
+    final q = _qtaskJson();
+    try {
+      if (j != _savedJournal) {
+        await widget.drive.write(_journalPath, j);
+        _savedJournal = j;
+      }
+      if (q != _savedQt) {
+        await widget.drive.write(_qtaskPath, q);
+        _savedQt = q;
+      }
+    } catch (e) {
+      if (mounted) setState(() => _notify("Mentési hiba: $e"));
+    }
+  }
+
   // ---- értesítések: 1.5 mp után eltűnnek ----
 
   void _notify(String text) {
@@ -731,6 +825,19 @@ class _VimEditorState extends State<VimEditor> {
 
   @override
   Widget build(BuildContext context) {
+    if (!_loaded) {
+      return Scaffold(
+        body: Center(
+          child: _loadError == null
+              ? const CircularProgressIndicator()
+              : Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text("Nem sikerült betölteni: $_loadError",
+                      textAlign: TextAlign.center),
+                ),
+        ),
+      );
+    }
     final cs = Theme.of(context).colorScheme;
     return Focus(
       focusNode: _focus,

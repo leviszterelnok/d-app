@@ -1,7 +1,7 @@
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 
-// Közös váz a három belépési képernyőnek.
+// Közös váz a belépési képernyőknek.
 class _AuthFrame extends StatelessWidget {
   const _AuthFrame({
     required this.title,
@@ -50,11 +50,11 @@ class _AuthFrame extends StatelessWidget {
   }
 }
 
-// 1. Fiók összekötése.
+// 1. Fiók összekötése (Google-bejelentkezés).
 class ConnectAccountScreen extends StatefulWidget {
-  const ConnectAccountScreen({super.key, required this.onConnected});
+  const ConnectAccountScreen({super.key, required this.onConnect});
 
-  final VoidCallback onConnected;
+  final Future<void> Function() onConnect;
 
   @override
   State<ConnectAccountScreen> createState() => _ConnectAccountScreenState();
@@ -65,17 +65,15 @@ class _ConnectAccountScreenState extends State<ConnectAccountScreen> {
 
   Future<void> _connect() async {
     setState(() => _busy = true);
-    // TODO: valódi OAuth (PKCE, loopback redirect) ide kerül.
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    if (!mounted) return;
-    widget.onConnected();
+    await widget.onConnect();
+    if (mounted) setState(() => _busy = false);
   }
 
   @override
   Widget build(BuildContext context) {
     return _AuthFrame(
       title: "Fiók összekötése",
-      subtitle: "A napló és a beállítások a felhőben tárolódnak.",
+      subtitle: "A napló és a beállítások a Google Drive-on tárolódnak.",
       children: [
         FilledButton.icon(
           onPressed: _busy ? null : _connect,
@@ -176,11 +174,11 @@ class _PinSetupScreenState extends State<PinSetupScreen> {
 class PinLockScreen extends StatefulWidget {
   const PinLockScreen({
     super.key,
-    required this.expectedPin,
+    required this.verify,
     required this.onUnlocked,
   });
 
-  final String expectedPin;
+  final bool Function(String pin) verify;
   final VoidCallback onUnlocked;
 
   @override
@@ -198,7 +196,7 @@ class _PinLockScreenState extends State<PinLockScreen> {
   }
 
   void _submit() {
-    if (_controller.text == widget.expectedPin) {
+    if (widget.verify(_controller.text)) {
       widget.onUnlocked();
     } else {
       setState(() {
@@ -234,6 +232,41 @@ class _PinLockScreenState extends State<PinLockScreen> {
           onPressed: _submit,
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
           child: const Text("Belépés"),
+        ),
+      ],
+    );
+  }
+}
+
+// Hiba (pl. nincs hálózat): újrapróbálás vagy új összekötés.
+class AuthErrorScreen extends StatelessWidget {
+  const AuthErrorScreen({
+    super.key,
+    required this.message,
+    required this.onRetry,
+    required this.onReconnect,
+  });
+
+  final String message;
+  final VoidCallback onRetry;
+  final VoidCallback onReconnect;
+
+  @override
+  Widget build(BuildContext context) {
+    return _AuthFrame(
+      title: "Nem sikerült a kapcsolódás",
+      subtitle: message,
+      children: [
+        FilledButton(
+          onPressed: onRetry,
+          style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          child: const Text("Újra"),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton(
+          onPressed: onReconnect,
+          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+          child: const Text("Fiók újrakötése"),
         ),
       ],
     );
