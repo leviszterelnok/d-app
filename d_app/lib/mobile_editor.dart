@@ -620,10 +620,19 @@ class _MobileEditorState extends State<MobileEditor> {
     );
   }
 
-  // szűkebb gombpadding, hogy a három művelet egy sorban férjen el
-  static final ButtonStyle _qActionStyle = TextButton.styleFrom(
-    padding: const EdgeInsets.symmetric(horizontal: 6),
-  );
+  // kompakt ikongomb a QTask elem műveleteihez (a sor magasságát nem növeli)
+  Widget _qAction(IconData icon, String tip, VoidCallback onTap, Color color) {
+    return ExcludeFocus(
+      child: IconButton(
+        tooltip: tip,
+        onPressed: onTap,
+        icon: Icon(icon, size: 20, color: color),
+        padding: EdgeInsets.zero,
+        visualDensity: VisualDensity.compact,
+        constraints: const BoxConstraints.tightFor(width: 36, height: 28),
+      ),
+    );
+  }
 
   Widget _buildItem(_MqItem item, ColorScheme cs) {
     final selected = identical(_actionItem, item);
@@ -652,7 +661,17 @@ class _MobileEditorState extends State<MobileEditor> {
                     Text(item.name,
                         style: TextStyle(
                             fontWeight: FontWeight.w600, color: cs.onSurface)),
-                    if (item.base.isNotEmpty) ...[
+                    if (selected) ...[
+                      // hosszú nyomásra az alap szöveg helyén ikonok jelennek
+                      // meg ugyanabban a sorban, így nem nő a magasság/szélesség
+                      const Spacer(),
+                      _qAction(Icons.content_paste_rounded, "Beillesztés",
+                          () => _insertQTask(item), cs.primary),
+                      _qAction(Icons.edit_rounded, "Szerkesztés",
+                          () => _editQTask(item), cs.onSurface),
+                      _qAction(Icons.delete_outline_rounded, "Törlés",
+                          () => _deleteQTask(item), cs.error),
+                    ] else if (item.base.isNotEmpty) ...[
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(item.base,
@@ -664,33 +683,6 @@ class _MobileEditorState extends State<MobileEditor> {
                     ],
                   ],
                 ),
-                if (selected)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      ExcludeFocus(
-                        child: TextButton(
-                          style: _qActionStyle,
-                          onPressed: () => _insertQTask(item),
-                          child: const Text("Beillesztés"),
-                        ),
-                      ),
-                      ExcludeFocus(
-                        child: TextButton(
-                          style: _qActionStyle,
-                          onPressed: () => _editQTask(item),
-                          child: const Text("Szerkesztés"),
-                        ),
-                      ),
-                      ExcludeFocus(
-                        child: TextButton(
-                          style: _qActionStyle,
-                          onPressed: () => _deleteQTask(item),
-                          child: const Text("Törlés"),
-                        ),
-                      ),
-                    ],
-                  ),
               ],
             ),
           ),
