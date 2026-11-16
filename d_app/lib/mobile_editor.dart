@@ -660,8 +660,8 @@ class _MobileEditorState extends State<MobileEditor> {
                   ],
                 ),
                 if (selected)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
+                  Wrap(
+                    alignment: WrapAlignment.end,
                     children: [
                       ExcludeFocus(
                         child: TextButton(
