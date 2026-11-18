@@ -70,7 +70,11 @@ Platform-mappák: `android`, `ios`, `linux`, `macos`, `web`, `windows`. Függős
 - `m` `w`: bezárja a panelt.
 
 **Státuszsor**
-- Bal: mód (`NORMAL`, `INSERT`, `VISUAL`, `INPUT`, `VIEW`). Jobb: függő parancs, és a panel neve (`kPanelName`).
+- Bal: mód (`NORMAL`, `INSERT`, `VISUAL`, `INPUT`, `VIEW`), mellette a parancssor (`:` után a beírt szöveg) vagy a hiba. Jobb: függő parancs, és a panel neve (`kPanelName`).
+
+**Parancssor (`:`)**
+- `:w` mentést indít. `:q`, `:qa`, `:wq`, `:wqa` ugyanazt teszi: mentés után kilép (a mentés automatikus, ezért a `w`-s változatok is csak kilépnek). Kis- és nagybetű nem számít (`WQA` is kilép).
+- Hibás parancs: piros hiba a státuszsor bal oldalán (`:wa`), nincs értesítés. Ugyanaz a hibás parancs egymás után: darabszám (`:wa ×3`). Új parancs (`:`) kezdésekor a hiba törlődik. Üres parancs nem csinál semmit.
 
 ## Build és futtatás
 

@@ -87,6 +87,10 @@ class _VimEditorState extends State<VimEditor> {
   // parancssor (":"), a státuszsorban jelenik meg
   bool _cmdMode = false;
   String _cmdBuf = "";
+  // hibás parancs: a státuszsor bal oldalán látszik, új parancs kezdésekor törlődik
+  String? _cmdError;
+  String _lastBadCmd = "";
+  int _badCmdCount = 0;
 
   @override
   void initState() {
@@ -369,6 +373,7 @@ class _VimEditorState extends State<VimEditor> {
       case ":":
         _cmdMode = true;
         _cmdBuf = "";
+        _cmdError = null;
         break;
       case "h":
         _col -= n;
@@ -784,19 +789,27 @@ class _VimEditorState extends State<VimEditor> {
   }
 
   void _runCmd(String cmd) {
-    switch (cmd) {
+    if (cmd.isEmpty) return;
+    // kis- és nagybetű nem számít (pl. WQA)
+    switch (cmd.toLowerCase()) {
       case "w":
         // a mentés úgyis automatikus, a :w csak mentést indít
+        _badCmdCount = 0;
         _flushAll();
         break;
       case "q":
       case "qa":
       case "wq":
       case "wqa":
+        // mentés automatikus, ezért a w-s változatok is csak kilépnek
+        _badCmdCount = 0;
         _quit();
         break;
       default:
-        _notify("Ismeretlen parancs: :$cmd");
+        // ugyanaz a hibás parancs egymás után: a hiba helyén a darabszám
+        _badCmdCount = cmd == _lastBadCmd ? _badCmdCount + 1 : 1;
+        _lastBadCmd = cmd;
+        _cmdError = _badCmdCount > 1 ? ":$cmd ×$_badCmdCount" : ":$cmd";
     }
   }
 
@@ -1218,8 +1231,15 @@ class _VimEditorState extends State<VimEditor> {
               color: Colors.green,
             ),
           ),
+          if (_cmdMode) ...[
+            const SizedBox(width: 12),
+            Text(":$_cmdBuf", style: style),
+          ] else if (_cmdError != null) ...[
+            const SizedBox(width: 12),
+            Text(_cmdError!, style: style.copyWith(color: cs.error)),
+          ],
           const Spacer(),
-          Text(_cmdMode ? ":$_cmdBuf" : _pending, style: style),
+          Text(_pending, style: style),
           const SizedBox(width: 12),
           Text(kPanelName, style: style),
         ],
