@@ -24,11 +24,29 @@ jobs:
           channel: stable
           cache: true
 
+      # A secret.dart git-ben nincs (gitignore), a GitHub titkos tárolóból hozzuk létre.
+      - name: Write secret.dart
+        env:
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: |
+          if [ -z "$GOOGLE_CLIENT_SECRET" ]; then
+            echo "Hiányzik a GOOGLE_CLIENT_SECRET repo secret." >&2
+            exit 1
+          fi
+          python3 - <<'PY'
+          import os
+          s = os.environ["GOOGLE_CLIENT_SECRET"]
+          esc = s.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$")
+          with open("lib/secret.dart", "w") as f:
+              f.write("// Generálta a CI workflow. Nem kerül git-be.\n")
+              f.write(f'const String kGoogleClientSecret = "{esc}";\n')
+          PY
+
       - run: flutter pub get
 
-      - run: flutter build apk --debug
+      - run: flutter build apk --release
 
       - uses: actions/upload-artifact@v4
         with:
-          name: d-app-debug-apk
-          path: d_app/build/app/outputs/flutter-apk/app-debug.apk
+          name: d-app-release-apk
+          path: d_app/build/app/outputs/flutter-apk/app-release.apk
