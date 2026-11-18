@@ -35,7 +35,9 @@ class EditorPage extends StatelessWidget {
     final mobile = defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS;
     return Scaffold(
-      body: mobile ? const MobileEditor() : VimEditor(drive: drive),
+      body: mobile
+          ? MobileEditor(drive: drive)
+          : VimEditor(drive: drive),
     );
   }
 }

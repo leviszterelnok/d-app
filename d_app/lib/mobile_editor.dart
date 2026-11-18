@@ -1,6 +1,12 @@
+import "dart:async";
+import "dart:convert";
+
 import "package:flutter/material.dart";
 
+import "cloud/drive_client.dart";
 import "config.dart";
+import "storage_paths.dart";
+import "widgets/copyable_error.dart";
 
 // Mobil nézet: egy szövegmező a billentyűzet fölötti eszköztárral.
 // A kódblokkok kerettel, sorszámozással és nyelvcímkével rajzolódnak
@@ -75,14 +81,25 @@ class _StyledController extends TextEditingController {
 }
 
 class MobileEditor extends StatefulWidget {
-  const MobileEditor({super.key});
+  const MobileEditor({super.key, required this.drive});
+
+  final DriveClient drive;
 
   @override
   State<MobileEditor> createState() => _MobileEditorState();
 }
 
-class _MobileEditorState extends State<MobileEditor> {
+class _MobileEditorState extends State<MobileEditor>
+    with WidgetsBindingObserver {
   late final _StyledController _ctrl;
+
+  // perzisztencia: ugyanaz a Drive-fájl, mint asztalon
+  bool _loaded = false;
+  String? _loadError;
+  Timer? _saveTimer;
+  Future<bool> _saveChain = Future.value(true);
+  String _savedJournal = "";
+  String _savedQt = "";
   final FocusNode _editorFocus = FocusNode();
   final FocusNode _addFocus = FocusNode();
   final TextEditingController _addCtrl = TextEditingController();
@@ -107,16 +124,110 @@ class _MobileEditorState extends State<MobileEditor> {
     _ctrl = _StyledController();
     _cur = const _Snap("", [false], 0);
     _addFocus.addListener(() => setState(() {}));
+    WidgetsBinding.instance.addObserver(this);
+    _load();
+  }
+
+  // háttérbe kerüléskor (mobilon ez a kilépés) azonnal mentünk
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed && _loaded) _flushAll();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _saveTimer?.cancel();
+    if (_loaded) _flushAll();
     _ctrl.dispose();
     _editorFocus.dispose();
     _addFocus.dispose();
     _addCtrl.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  // ---- perzisztencia: napló és QTask a Drive-on ----
+
+  String _journalJson() {
+    final lines = _cur.text.split("\n");
+    final sec = [
+      for (var i = 0; i < lines.length; i++)
+        i < _cur.sec.length && _cur.sec[i],
+    ];
+    return jsonEncode({"lines": lines, "sec": sec});
+  }
+
+  String _qtaskJson() => jsonEncode([
+        for (final e in _mq) {"name": e.name, "base": e.base},
+      ]);
+
+  Future<void> _load() async {
+    try {
+      final [j, q] = await Future.wait([
+        widget.drive.read(kJournalPath),
+        widget.drive.read(kQtaskPath),
+      ]);
+      if (!mounted) return;
+      if (j != null) {
+        final m = jsonDecode(j) as Map<String, dynamic>;
+        final lines = List<String>.from(m["lines"] as List);
+        final sec = List<bool>.from(m["sec"] as List);
+        final text = lines.join("\n");
+        final s = sec.length == lines.length
+            ? sec
+            : List<bool>.filled(lines.length, false);
+        _cur = _Snap(text, s, 0);
+        _ctrl.sec = s;
+        _ctrl.value = TextEditingValue(text: text);
+      }
+      if (q != null) {
+        final items = jsonDecode(q) as List;
+        _mq
+          ..clear()
+          ..addAll([
+            for (final e in items)
+              _MqItem(e["name"] as String, e["base"] as String),
+          ]);
+      }
+      _savedJournal = _journalJson();
+      _savedQt = _qtaskJson();
+      setState(() => _loaded = true);
+    } catch (e) {
+      if (mounted) setState(() => _loadError = e.toString());
+    }
+  }
+
+  // Változás után 0,8 mp nyugalom, aztán mentés.
+  void _scheduleSave() {
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 800), _flushAll);
+  }
+
+  // Azonnali mentés; a mentések sorban futnak. Visszatérés: sikerült-e.
+  Future<bool> _flushAll() {
+    _saveTimer?.cancel();
+    _saveChain = _saveChain.then((_) => _doSave());
+    return _saveChain;
+  }
+
+  Future<bool> _doSave() async {
+    final j = _journalJson();
+    final q = _qtaskJson();
+    try {
+      if (j != _savedJournal) {
+        await widget.drive.write(kJournalPath, j);
+        _savedJournal = j;
+      }
+      if (q != _savedQt) {
+        await widget.drive.write(kQtaskPath, q);
+        _savedQt = q;
+      }
+      return true;
+    } catch (e) {
+      if (mounted) _notify("Mentési hiba: $e");
+      return false;
+    }
   }
 
   // ---- segédek ----
@@ -160,6 +271,7 @@ class _MobileEditorState extends State<MobileEditor> {
   }
 
   void _afterChange() {
+    if (_loaded) _scheduleSave();
     WidgetsBinding.instance.addPostFrameCallback((_) => _ensureCaret());
   }
 
@@ -333,6 +445,7 @@ class _MobileEditorState extends State<MobileEditor> {
       _mq.add(_MqItem(name, base));
       _addCtrl.clear();
     });
+    _scheduleSave();
     _notify(replaced
         ? "$kPanelName frissítve: $name"
         : "$kPanelName mentve: $name");
@@ -347,6 +460,7 @@ class _MobileEditorState extends State<MobileEditor> {
       _addCtrl.selection =
           TextSelection.collapsed(offset: _addCtrl.text.length);
     });
+    _scheduleSave();
     _addFocus.requestFocus();
   }
 
@@ -355,6 +469,7 @@ class _MobileEditorState extends State<MobileEditor> {
       _mq.remove(item);
       _actionItem = null;
     });
+    _scheduleSave();
     _notify("$kPanelName törölve: ${item.name}");
   }
 
@@ -385,6 +500,20 @@ class _MobileEditorState extends State<MobileEditor> {
     final cs = Theme.of(context).colorScheme;
     _ctrl.secColor = cs.onSurface;
     final top = MediaQuery.paddingOf(context).top;
+
+    if (!_loaded) {
+      return Scaffold(
+        body: Center(
+          child: _loadError == null
+              ? const CircularProgressIndicator()
+              : Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: CopyableError(
+                      message: "Nem sikerült betölteni: $_loadError"),
+                ),
+        ),
+      );
+    }
 
     return Scaffold(
       body: TextFieldTapRegion(

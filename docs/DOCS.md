@@ -82,7 +82,7 @@ flutter run -d linux
 ## Ismert hiányosságok
 
 - Mentés, fájlkezelés, napló- és feladatfunkció nincs.
-- Mobilon a kód jelenleg a vim-parancsokat használja; mobilra külön, egyszerű szövegszerkesztő a terv, még nincs megvalósítva.
+- Mobilon (Android/iOS) egyszerű szövegszerkesztő fut (`mobile_editor.dart`), ugyanazokat a Drive-fájlokat használja, mint asztalon (`storage_paths.dart`). A mobil mentés a háttérbe kerüléskor azonnal fut. Nem lett lefordítva/tesztelve, a felhasználó teszteli.
 - A kódot ebben a munkakörnyezetben nem tudtuk lefordítani (nincs Flutter SDK), a működést a felhasználó tesztelte.
 - Egy másik gépen (asztali Linux) a fekete ablakos hiba fennállt egy korábbi állapotban; a laptopon működött. Az ok nincs tisztázva.
 - Egy QTask-sor hosszú szövege elipszissel csonkolódik (nincs többsoros tördelés a panelben).
