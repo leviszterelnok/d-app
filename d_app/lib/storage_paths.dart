@@ -2,3 +2,5 @@
 // ugyanezeket a fájlokat használja.
 const kJournalPath = "appdata/napló/napló.json";
 const kQtaskPath = "appdata/napló/qtask.json";
+// Hányszor írtam be megszokásból a :wa-t (egyetlen szám szövegként).
+const kWaPath = "appdata/wa.bin";

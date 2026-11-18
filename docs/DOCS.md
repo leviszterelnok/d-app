@@ -74,7 +74,8 @@ Platform-mappák: `android`, `ios`, `linux`, `macos`, `web`, `windows`. Függős
 
 **Parancssor (`:`)**
 - `:w` mentést indít. `:q`, `:qa`, `:wq`, `:wqa` ugyanazt teszi: mentés után kilép (a mentés automatikus, ezért a `w`-s változatok is csak kilépnek). Kis- és nagybetű nem számít (`WQA` is kilép).
-- Hibás parancs: piros hiba a státuszsor bal oldalán (`:wa`), nincs értesítés. Ugyanaz a hibás parancs egymás után: darabszám (`:wa ×3`). Új parancs (`:`) kezdésekor a hiba törlődik. Üres parancs nem csinál semmit.
+- Hibás parancs: piros „Nincs ilyen parancs: :xyz” a státuszsor bal oldalán, nincs értesítés. Új parancs (`:`) kezdésekor a hiba törlődik. Üres parancs nem csinál semmit.
+- `:wa` (megszokásból gyakran beírt hibás parancs): csak egy számot ír ki, ahányszor eddig beírtam. A szám a Drive-on, `appdata/wa.bin`-ben van (`kWaPath`, szövegként). Ha a betöltése nem sikerült, nem írja felül, és sima hibát mutat.
 
 ## Build és futtatás
 

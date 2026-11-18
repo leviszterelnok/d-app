@@ -89,13 +89,14 @@ class _VimEditorState extends State<VimEditor> {
   String _cmdBuf = "";
   // hibás parancs: a státuszsor bal oldalán látszik, új parancs kezdésekor törlődik
   String? _cmdError;
-  String _lastBadCmd = "";
-  int _badCmdCount = 0;
+  // :wa számláló (appdata/wa.bin). null, amíg nincs betöltve, így nem írjuk felül.
+  int? _waCount;
 
   @override
   void initState() {
     super.initState();
     _load();
+    _loadWa();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _focus.requestFocus();
     });
@@ -794,7 +795,6 @@ class _VimEditorState extends State<VimEditor> {
     switch (cmd.toLowerCase()) {
       case "w":
         // a mentés úgyis automatikus, a :w csak mentést indít
-        _badCmdCount = 0;
         _flushAll();
         break;
       case "q":
@@ -802,15 +802,37 @@ class _VimEditorState extends State<VimEditor> {
       case "wq":
       case "wqa":
         // mentés automatikus, ezért a w-s változatok is csak kilépnek
-        _badCmdCount = 0;
         _quit();
         break;
+      case "wa":
+        // megszokásból gyakran beírt hibás parancs: csak a számláló látszik
+        _countWa();
+        break;
       default:
-        // ugyanaz a hibás parancs egymás után: a hiba helyén a darabszám
-        _badCmdCount = cmd == _lastBadCmd ? _badCmdCount + 1 : 1;
-        _lastBadCmd = cmd;
-        _cmdError = _badCmdCount > 1 ? ":$cmd ×$_badCmdCount" : ":$cmd";
+        _cmdError = "Nincs ilyen parancs: :$cmd";
     }
+  }
+
+  Future<void> _loadWa() async {
+    try {
+      final s = await widget.drive.read(kWaPath);
+      _waCount = s == null ? 0 : (int.tryParse(s.trim()) ?? 0);
+    } catch (_) {
+      // sikertelen betöltésnél nem írunk, hogy ne vesszen el a régi szám
+    }
+  }
+
+  Future<void> _countWa() async {
+    final n = _waCount;
+    if (n == null) {
+      _cmdError = "Nincs ilyen parancs: :wa";
+      return;
+    }
+    _waCount = n + 1;
+    _cmdError = "${n + 1}";
+    try {
+      await widget.drive.write(kWaPath, "${n + 1}");
+    } catch (_) {}
   }
 
   // Kilépés csak a mentés után. Ha a mentés nem sikerül, az app nyitva marad,
