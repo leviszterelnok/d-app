@@ -8,11 +8,11 @@ import "package:google_fonts/google_fonts.dart";
 
 import "cloud/drive_client.dart";
 import "config.dart";
+import "storage_paths.dart";
 import "widgets/copyable_error.dart";
 
-// Drive-on, a "D" mappán belül (lásd DriveClient).
-const _journalPath = "appdata/napló/napló.json";
-const _qtaskPath = "appdata/napló/qtask.json";
+const _journalPath = kJournalPath;
+const _qtaskPath = kQtaskPath;
 
 enum _Mode { normal, insert, visual }
 
