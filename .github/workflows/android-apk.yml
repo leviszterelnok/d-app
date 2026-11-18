@@ -24,6 +24,9 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Titok-sablon (ha nincs secret.dart)
+        run: test -f lib/secret.dart || cp lib/secret.example.dart lib/secret.dart
+
       - run: flutter pub get
 
       - run: flutter build apk --debug
