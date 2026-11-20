@@ -7,22 +7,22 @@ import "package:flutter/services.dart";
 import "auth/auth_gate.dart";
 import "auth/auth_screens.dart";
 import "cloud/drive_client.dart";
+import "config.dart";
 import "vim_editor.dart";
 
 // Asztali munkaterület: csoportok, lapok, ablakok (osztott nézet) és a globális vim-sáv.
 // Mobilon nem fut (ott külön szerkesztő van).
 //
 // Fogalmak:
-//   Lap: egy nézet (napló, beállítások). Számjelet kap (1–9), záráskor felszabadul.
-//   Csoport: számozott (1–9) lapcsoport, saját lapokkal és ablak-elrendezéssel.
+//   Lap: egy nézet (napló, beállítások). Ikonja van, a tabsávon ikonként látszik.
+//   Csoport: lapok gyűjteménye, saját ablak-elrendezéssel. Csak létező csoportra lehet ugrani.
 //   Ablak: a csoport egy része, egy lapot mutat. Egyelőre csak jobbra osztás van.
 //
 // Billentyűk:
-//   Ctrl+Shift+P       választó: j/k vagy nyilak, Enter = új lap jobbra (osztott ablak),
-//                      o = új lap az aktuális ablakban, Esc / Ctrl+Shift+P = bezár
+//   Ctrl+Shift+P       választó: új lap (Enter = jobbra, o = az aktuális ablakban), Esc bezár
 //   Ctrl+W h/j/k/l     ablakok közötti mozgás a csoporton belül
-//   Alt+1…9            csoportra ugrás
-//   Alt+Shift+1…9      az aktuális lap átvitele abba a csoportba (ha nincs, létrejön)
+//   Alt+1…9            ugrás egy létező csoportra
+//   Alt+Shift+1…9      az aktuális lap átvitele a csoportba (ha nincs, létrejön)
 //   Alt+c              az aktuális lap bezárása
 // A Napló egyszerre csak egyszer lehet nyitva. A tabsávon kattintva a lap az aktuális ablakba kerül.
 
@@ -30,17 +30,21 @@ enum _Kind { journal, settings }
 
 String _kindTitle(_Kind k) => k == _Kind.journal ? "Napló" : "Beállítások";
 
+IconData _kindIcon(_Kind k) => k == _Kind.journal
+    ? Icons.menu_book_outlined
+    : Icons.settings_outlined;
+
 enum _Dir { left, down, up, right }
 
-const double _chipW = 26; // egy tabsávi elem szélessége
+const double _chipW = 32; // egy lapikon szélessége a tabsávon
+const double _gapW = 8; // csoportok közti rés
 const double _labelW = 140; // a középső (aktuális lap) felirat szélessége
 
 class _Tab {
-  _Tab(this.id, this.kind, this.mark);
+  _Tab(this.id, this.kind);
 
   final int id;
   final _Kind kind;
-  final int mark; // a tabsávon látszó szám (1–9), 0 ha nincs
 }
 
 // Ablak-elrendezés: levél = egy ablak (egy lapot mutat); elágazás = két rész.
@@ -73,25 +77,37 @@ class _Rect {
 class _Group {
   _Group(this.num);
 
-  final int num;
+  final int num; // belső azonosító, az Alt+szám ehhez tartozik
   final List<int> tabs = []; // a csoport összes lapja, a látható és a rejtett is
-  _Node? layout; // null, ha a csoportban nincs látható ablak
+  _Node? layout; // null, ha nincs látható ablak (csak üres csoportnál)
 }
 
+// Tabsávi elem: egy lapikon, vagy csoportrés (gap)
 class _Chip {
-  const _Chip({
-    required this.label,
-    this.group,
-    this.tabId,
+  const _Chip.tab({
+    required this.tabId,
+    required this.kind,
+    required this.bg,
     this.active = false,
     this.dim = false,
-  });
+  }) : gap = false;
 
-  final String label;
-  final int? group;
+  const _Chip.gap()
+      : tabId = null,
+        kind = null,
+        bg = null,
+        active = false,
+        dim = false,
+        gap = true;
+
   final int? tabId;
+  final _Kind? kind;
+  final Color? bg;
   final bool active;
   final bool dim; // rejtett lap
+  final bool gap;
+
+  double get width => gap ? _gapW : _chipW;
 }
 
 Map<int, _Rect> _rectsOf(_Node root) {
@@ -131,7 +147,7 @@ _Node? _without(_Node n, int id) {
   return s;
 }
 
-// Levél helyére új elágazás kerül; a meglévő levél mellé az új
+// Levél helyére elágazás kerül; a meglévő levél mellé az új
 _Node _splitLeaf(
   _Node n,
   int target,
@@ -189,7 +205,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
   int _curGroup = 1;
   int _focused = -1; // a fókuszos ablakban lévő lap, -1 ha nincs
   int _lastFocused = -1;
-  int _flash = 0; // fókuszváltáskor nő, a osztás-vonal ettől villan
+  int _flash = 0; // fókuszváltáskor nő, az osztás-vonal ettől villan
   int _nextId = 0;
   bool _palette = false;
   int _palSel = 0;
@@ -218,15 +234,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
   // ---- lapok és csoportok ----
 
   _Tab _addTab(_Kind kind) {
-    final used = {for (final t in _tabs) t.mark};
-    var mark = 0;
-    for (var n = 1; n <= 9; n++) {
-      if (!used.contains(n)) {
-        mark = n;
-        break;
-      }
-    }
-    final tab = _Tab(_nextId++, kind, mark);
+    final tab = _Tab(_nextId++, kind);
     _tabs.add(tab);
     return tab;
   }
@@ -240,6 +248,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     return null;
   }
 
+  // Létrehoz, ha nincs; Alt+N-hez nem használjuk, csak áthelyezésnél
   _Group _group(int n) => _groups.putIfAbsent(n, () => _Group(n));
 
   _Group get _grp => _groups[_curGroup]!;
@@ -274,7 +283,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     }
   }
 
-  // Ablakok közötti szomszéd a csoporton belül
+  // Szomszédos ablak a csoporton belül
   int? _neighbor(int from, _Dir d) {
     final layout = _grp.layout;
     if (layout == null) return null;
@@ -305,7 +314,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
   // ---- fókusz ----
 
   // A billentyűfókuszt a fókuszos lap követi (szerkesztő vagy munkaterület).
-  // Fókuszváltáskor a osztás-vonal egy pillanatra kiemelődik.
+  // Fókuszváltáskor az osztás-vonal egy pillanatra kiemelődik.
   void _syncFocus() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _palette) return;
@@ -351,7 +360,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     _syncFocus();
   }
 
-  // Lap megjelenítése az aktuális ablakban (tabsávos kattintás, megnyitott napló)
+  // Lap megjelenítése az aktuális ablakban (tabsávon kattintás, megnyitott napló)
   void _showTab(int id) {
     final gn = _groupOf(id);
     if (gn == null) return;
@@ -367,17 +376,17 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     _syncFocus();
   }
 
+  // Alt+N: csak létező csoportra
   void _gotoGroup(int n) {
-    if (n == _curGroup) return;
+    if (n == _curGroup || !_groups.containsKey(n)) return;
     setState(() {
-      _group(n);
       _curGroup = n;
       _focused = _firstLeafOf(_grp);
     });
     _syncFocus();
   }
 
-  // Az aktuális lap átvitele másik csoportba, és oda követjük
+  // Alt+Shift+N: az aktuális lap átvitele; ha a csoport nincs, létrejön
   void _moveTabToGroup(int n) {
     if (_focused < 0 || n == _curGroup) return;
     final id = _focused;
@@ -386,6 +395,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
       from.tabs.remove(id);
       if (from.layout != null) from.layout = _without(from.layout!, id);
       _ensureLayout(from);
+      if (from.tabs.isEmpty) _groups.remove(from.num);
       final to = _group(n);
       to.tabs.add(id);
       if (to.layout == null) {
@@ -401,7 +411,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
   }
 
   void _closeFocused() {
-    if (_focused < 0) return;
+    if (_focused < 0 || _tabs.length <= 1) return;
     final id = _focused;
     final g = _grp;
     final next = _neighbor(id, _Dir.left) ??
@@ -411,9 +421,16 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     setState(() {
       g.tabs.remove(id);
       _tabs.removeWhere((t) => t.id == id);
-      g.layout = _without(g.layout!, id);
+      if (g.layout != null) g.layout = _without(g.layout!, id);
       _ensureLayout(g);
-      _focused = next ?? _firstLeafOf(g);
+      if (g.tabs.isEmpty) {
+        // az üres csoport megszűnik, a legkisebb számú másik csoportra megyünk
+        _groups.remove(g.num);
+        _curGroup = _groups.keys.reduce((a, b) => a < b ? a : b);
+        _focused = _firstLeafOf(_grp);
+      } else {
+        _focused = next ?? _firstLeafOf(g);
+      }
     });
     _syncFocus();
   }
@@ -475,7 +492,8 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     final hk = HardwareKeyboard.instance;
     final key = event.logicalKey;
-    if (hk.isControlPressed && hk.isShiftPressed &&
+    if (hk.isControlPressed &&
+        hk.isShiftPressed &&
         key == LogicalKeyboardKey.keyP) {
       _togglePalette();
       return KeyEventResult.handled;
@@ -486,7 +504,9 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
       if (d != null) _focusDir(d);
       return KeyEventResult.handled;
     }
-    if (hk.isControlPressed && !hk.isShiftPressed && !hk.isAltPressed &&
+    if (hk.isControlPressed &&
+        !hk.isShiftPressed &&
+        !hk.isAltPressed &&
         key == LogicalKeyboardKey.keyW) {
       _winPending = true;
       return KeyEventResult.handled;
@@ -617,17 +637,11 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
   }
 
   Widget _buildGroup(_Group g, ColorScheme cs) {
-    if (g.layout == null) {
-      return Center(
-        child: Text(
-          "Üres csoport · Ctrl+Shift+P: új lap",
-          style: TextStyle(color: cs.outline),
-        ),
-      );
-    }
-    final rects = _rectsOf(g.layout!);
+    final layout = g.layout;
+    if (layout == null) return const SizedBox.shrink();
+    final rects = _rectsOf(layout);
     final fr = g.num == _curGroup ? rects[_focused] : null;
-    return _buildNode(g.layout!, cs, const _Rect(0, 0, 1, 1), fr);
+    return _buildNode(layout, cs, const _Rect(0, 0, 1, 1), fr);
   }
 
   Widget _buildNode(_Node n, ColorScheme cs, _Rect r, _Rect? fr) {
@@ -657,8 +671,6 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
       horizontal: s.horizontal,
       active: adj,
       flash: _flash,
-      base: cs.outlineVariant,
-      accent: cs.primary,
     );
     final kids = [
       Expanded(child: _buildNode(s.a, cs, ra, fr)),
@@ -697,52 +709,46 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     );
   }
 
-  // Tabsáv: csoportszámok és lapjelek; középen az aktuális lap neve.
-  // Ha a bal oldali elemek elérnék a középső feliratot, a többi a felirat után folytatódik.
+  // Tabsáv: csoportonként egy sáv, benne a lapok ikonjai. Az aktuális csoport
+  // sávja világosabb. Középen az aktuális lap neve; ha a bal oldali elemek
+  // elérnék, a többi a felirat után folytatódik.
   Widget _buildTabBar(List<_Group> groups, ColorScheme cs) {
     final chips = <_Chip>[];
     for (final g in groups) {
-      chips.add(_Chip(
-        label: "${g.num}",
-        group: g.num,
-        active: g.num == _curGroup,
-      ));
+      if (chips.isNotEmpty) chips.add(const _Chip.gap());
+      final bg = g.num == _curGroup
+          ? cs.surfaceContainerHighest
+          : cs.surfaceContainer;
       for (final id in g.tabs) {
-        final t = _tab(id);
-        chips.add(_Chip(
-          label: t.mark == 0 ? "·" : "${t.mark}",
+        chips.add(_Chip.tab(
           tabId: id,
+          kind: _tab(id).kind,
+          bg: bg,
           active: id == _focused,
           dim: !_visibleIn(g, id),
         ));
       }
-      chips.add(const _Chip(label: "|"));
     }
     final cur = _focused >= 0 ? _tab(_focused) : null;
-    final title = cur == null ? "Üres" : _kindTitle(cur.kind);
+    final title = cur == null ? "" : _kindTitle(cur.kind);
 
     return Container(
-      height: 26,
-      color: cs.surfaceContainerHighest,
+      height: 32,
+      color: cs.surface,
       child: LayoutBuilder(
         builder: (context, box) {
           final half = max(0.0, (box.maxWidth - _labelW) / 2);
-          final k = (half / _chipW).floor().clamp(0, chips.length);
+          var used = 0.0;
+          var k = 0;
+          while (k < chips.length && used + chips[k].width <= half) {
+            used += chips[k].width;
+            k++;
+          }
           return Row(
             children: [
               SizedBox(
                 width: half,
-                child: ClipRect(
-                  child: OverflowBox(
-                    alignment: Alignment.centerLeft,
-                    minWidth: 0,
-                    maxWidth: double.infinity,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [for (final c in chips.take(k)) _chipView(c, cs)],
-                    ),
-                  ),
-                ),
+                child: _chipRow(chips.take(k).toList(), cs, left: true),
               ),
               SizedBox(
                 width: _labelW,
@@ -755,17 +761,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                 ),
               ),
               Expanded(
-                child: ClipRect(
-                  child: OverflowBox(
-                    alignment: Alignment.centerLeft,
-                    minWidth: 0,
-                    maxWidth: double.infinity,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [for (final c in chips.skip(k)) _chipView(c, cs)],
-                    ),
-                  ),
-                ),
+                child: _chipRow(chips.skip(k).toList(), cs, left: false),
               ),
             ],
           );
@@ -774,37 +770,35 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     );
   }
 
-  Widget _chipView(_Chip c, ColorScheme cs) {
-    final child = SizedBox(
-      width: _chipW,
-      child: Center(
-        child: Text(
-          c.label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: c.active ? FontWeight.w700 : FontWeight.w400,
-            color: c.active
-                ? cs.primary
-                : (c.dim ? cs.outline : cs.onSurface),
-          ),
+  // Egy szakasz sávja, túlcsordulás nélkül (a felesleg levágva)
+  Widget _chipRow(List<_Chip> items, ColorScheme cs, {required bool left}) {
+    return ClipRect(
+      child: OverflowBox(
+        alignment: left ? Alignment.centerRight : Alignment.centerLeft,
+        minWidth: 0,
+        maxWidth: double.infinity,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [for (final c in items) _chipView(c, cs)],
         ),
       ),
     );
-    if (c.group != null) {
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => _gotoGroup(c.group!),
-        child: child,
-      );
-    }
-    if (c.tabId != null) {
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => _showTab(c.tabId!),
-        child: child,
-      );
-    }
-    return child;
+  }
+
+  Widget _chipView(_Chip c, ColorScheme cs) {
+    if (c.gap) return const SizedBox(width: _gapW);
+    final color = c.active ? kAccent : (c.dim ? cs.outline : cs.onSurface);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _showTab(c.tabId!),
+      child: Container(
+        width: _chipW,
+        height: 32,
+        color: c.bg,
+        alignment: Alignment.center,
+        child: Icon(_kindIcon(c.kind!), size: 17, color: color),
+      ),
+    );
   }
 
   List<Widget> _buildPalette(ColorScheme cs) {
@@ -812,23 +806,23 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
     for (var i = 0; i < _Kind.values.length; i++) {
       final kind = _Kind.values[i];
       final sel = i == _palSel;
-      final open = kind == _Kind.journal && _ofKind(kind) != null;
+      final ink = sel ? Colors.black : cs.onSurface;
       rows.add(Container(
-        color: sel ? cs.primaryContainer : null,
+        color: sel ? kAccent : null,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: Row(
           children: [
+            Icon(_kindIcon(kind), size: 18, color: ink),
+            const SizedBox(width: 10),
             Expanded(
               child: Text(
                 _kindTitle(kind),
                 style: TextStyle(
-                  color: sel ? cs.onPrimaryContainer : cs.onSurface,
+                  color: ink,
                   fontWeight: sel ? FontWeight.w600 : FontWeight.normal,
                 ),
               ),
             ),
-            if (open)
-              Text("nyitva", style: TextStyle(fontSize: 12, color: cs.outline)),
           ],
         ),
       ));
@@ -861,16 +855,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ...rows,
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 4),
-                      child: Text(
-                        "Enter: új lap jobbra · o: új lap itt · Esc: bezár",
-                        style: TextStyle(fontSize: 11, color: cs.outline),
-                      ),
-                    ),
-                  ],
+                  children: rows,
                 ),
               ),
             ),
@@ -881,25 +866,22 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
   }
 }
 
-// Ablakok közötti osztás: egy vékony vonal. Fókuszváltáskor a fókuszhoz tartozó
-// vonal egy pillanatra kiemelődik, majd elhalványul.
+// Ablakok közötti osztás: egy vékony vonal. Fókuszváltáskor a fókuszhoz
+// tartozó vonal egy pillanatra zölden villan, majd elhalványul.
 class _Divider extends StatelessWidget {
   const _Divider({
     required this.horizontal,
     required this.active,
     required this.flash,
-    required this.base,
-    required this.accent,
   });
 
   final bool horizontal; // true: függőleges vonal (egymás mellett)
   final bool active;
   final int flash;
-  final Color base;
-  final Color accent;
 
   @override
   Widget build(BuildContext context) {
+    final base = Theme.of(context).colorScheme.outlineVariant;
     Widget line = ColoredBox(color: base);
     if (active) {
       line = Stack(
@@ -911,7 +893,7 @@ class _Divider extends StatelessWidget {
             tween: Tween<double>(begin: 1, end: 0),
             duration: const Duration(milliseconds: 700),
             builder: (context, v, _) =>
-                ColoredBox(color: Color.lerp(base, accent, v)!),
+                ColoredBox(color: Color.lerp(base, kAccent, v)!),
           ),
         ],
       );
@@ -922,7 +904,7 @@ class _Divider extends StatelessWidget {
   }
 }
 
-// Beállítások: szekciók, tételek. j/k vagy nyilak mozognak, Enter választ.
+// Beállítások: szekciók, tételek
 class _SettingsPage extends StatelessWidget {
   const _SettingsPage({
     required this.active,
@@ -947,12 +929,10 @@ class _SettingsPage extends StatelessWidget {
         child: Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          color: selected ? cs.primaryContainer : null,
+          color: selected ? kAccent : null,
           child: Text(
             label,
-            style: TextStyle(
-              color: selected ? cs.onPrimaryContainer : cs.onSurface,
-            ),
+            style: TextStyle(color: selected ? Colors.black : cs.onSurface),
           ),
         ),
       );
@@ -974,11 +954,6 @@ class _SettingsPage extends StatelessWidget {
               const SizedBox(height: 6),
               item(0, "Fiók újrakötése"),
               item(1, "PIN változtatása"),
-              const SizedBox(height: 12),
-              Text(
-                "j/k: mozgás · Enter: választ",
-                style: theme.textTheme.bodySmall,
-              ),
             ],
           ),
         ),

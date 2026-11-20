@@ -15,3 +15,7 @@ const int kPanelBelow = 4;
 //     "534920409300-fpg3vub9593drvkk06crjff2jb3l5pdn.apps.googleusercontent.com";
 const String kGoogleClientId =
     "534920409300-g2vfo869cgc1104ieq8ls7c32ba7smtp.apps.googleusercontent.com";
+
+// Egyetlen kiemelő szín minden kijelöléshez (kurzor, kijelölés, aktív lap, osztás).
+// Kivétel: a beviteli (INPUT) mód saját kék színei.
+const Color kAccent = Color(0xFF4CAF50);

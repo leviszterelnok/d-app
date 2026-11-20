@@ -1095,7 +1095,7 @@ class VimEditorState extends State<VimEditor> {
     );
     return Container(
       key: _keyFor(i),
-      color: selected ? cs.primaryContainer : null,
+      color: selected ? kAccent : null,
       // a panel alá eső sor a panel előtt tördelődik (a szerkesztő szélessége nem változik)
       child: Padding(
         padding: EdgeInsets.only(right: _narrowRows.contains(i) ? 276 : 0),
@@ -1111,7 +1111,7 @@ class VimEditorState extends State<VimEditor> {
     final bar = Container(
       width: 2,
       height: (base.fontSize ?? _fontSize) * (base.height ?? _lineHeight),
-      color: Colors.green,
+      color: kAccent,
     );
 
     // mq beviteli mód: a bevitt szöveg kékes háttérrel, utána a kurzor
@@ -1142,7 +1142,7 @@ class VimEditorState extends State<VimEditor> {
     // normál módban a teljes karakter zöld blokk, beszúrásban vékony vonal
     final Widget cursor = normal
         ? Container(
-            color: Colors.green,
+            color: kAccent,
             child: Text(
               col < s.length ? s[col] : " ",
               style: base.copyWith(color: Colors.black),
@@ -1206,7 +1206,7 @@ class VimEditorState extends State<VimEditor> {
                         alignment: Alignment.centerLeft,
                         decoration: _mwFocus && i == _mwSel
                             ? BoxDecoration(
-                                color: Colors.green,
+                                color: kAccent,
                                 borderRadius: BorderRadius.circular(8),
                               )
                             : null,
@@ -1302,7 +1302,7 @@ class VimEditorState extends State<VimEditor> {
             label,
             style: style.copyWith(
               fontWeight: FontWeight.w700,
-              color: Colors.green,
+              color: kAccent,
             ),
           ),
           if (_cmdMode) ...[

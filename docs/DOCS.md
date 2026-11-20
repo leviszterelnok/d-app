@@ -82,19 +82,21 @@ Platform-mappák: `android`, `ios`, `linux`, `macos`, `web`, `windows`. Függős
 A `d_app/lib/desktop_workspace.dart` kezeli (asztalon; mobilon nem fut).
 
 Fogalmak:
-- **Lap**: egy nézet (napló, beállítások). Számjelet kap (1–9), záráskor felszabadul. A Napló egyszerre egyszer nyitható.
-- **Csoport**: számozott (1–9) lapcsoport, saját lapokkal és ablak-elrendezéssel. A rejtett csoportok állapota megmarad.
+- **Lap**: egy nézet (napló, beállítások). Ikonja van, a tabsávon ikonként látszik. A Napló egyszerre egyszer nyitható.
+- **Csoport**: lapok gyűjteménye, saját ablak-elrendezéssel. Üres csoport nincs: az utolsó lap bezárásakor megszűnik. Számot nem mutat, csak Alt+szám tartozik hozzá.
 - **Ablak**: a csoport egy része, egy lapot mutat. Egyelőre csak jobbra osztás van.
-- **Tabsáv** (felül): csoportszámok és lapjelek; középen az aktuális lap neve. Ha a bal oldali elemek elérnék a feliratot, a többi a felirat után folytatódik.
+- **Tabsáv** (felül): csoportonként egy sáv a lapikonokkal; az aktuális csoport sávja világosabb. Középen az aktuális lap neve. Ha a bal oldali elemek elérnék a feliratot, a többi a felirat után folytatódik.
 - **Vim-sáv** (alul): globális, ha van nyitott napló.
 
 Billentyűk:
-- `Ctrl+Shift+P`: választó. `j`/`k` vagy nyilak, `Enter` új lap jobbra, `o` új lap az aktuális ablakban, `Esc` bezár.
+- `Ctrl+Shift+P`: új lap. `Enter` jobbra nyit, `o` az aktuális ablakban, `Esc` bezár.
 - `Ctrl+W` + `h/j/k/l`: ablakok közötti mozgás a csoporton belül.
-- `Alt+1…9`: csoportra ugrás.
-- `Alt+Shift+1…9`: az aktuális lap átvitele abba a csoportba (ha nincs, létrejön).
+- `Alt+1…9`: ugrás egy létező csoportra.
+- `Alt+Shift+1…9`: az aktuális lap átvitele a csoportba (ha nincs, létrejön).
 - `Alt+c`: az aktuális lap bezárása.
-- Beállítások lapon: `j`/`k`, `Enter`. Tételei: fiók újrakötése, PIN változtatása.
+- Beállítások: fiók újrakötése, PIN változtatása.
+
+Kiemelés: egységesen a `kAccent` (zöld, `config.dart`) minden kijelöléshez. Kivétel a beviteli (INPUT) mód kék színei.
 
 A szerkesztő a Ctrl- és Alt-kombinációkat továbbengedi a munkaterületnek.
 
