@@ -50,6 +50,8 @@ class _VimEditorState extends State<VimEditor> {
 
   late final FocusNode _focus = widget.focus ?? FocusNode();
   final List<GlobalKey> _rowKeys = []; // soronkénti kulcs, görgetéshez
+  final ScrollController _scroll = ScrollController(); // scrolloff-hoz
+  final GlobalKey _viewKey = GlobalKey(); // a görgethető nézet, a mérése miatt
 
   List<String> _lines = [""];
   List<bool> _sec = [false]; // szekció-jelölő soronként, a szövegen kívül
@@ -109,6 +111,7 @@ class _VimEditorState extends State<VimEditor> {
     _saveTimer?.cancel();
     if (_loaded) _save(); // kilépéskor az utolsó változást is elmentjük
     if (widget.focus == null) _focus.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -563,17 +566,46 @@ class _VimEditorState extends State<VimEditor> {
   void _ensureVisible() {
     _updateNarrowRows();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      const margin = 5;
-      for (final r in [_row - margin, _row + margin]) {
-        final i = r.clamp(0, _lines.length - 1);
-        final ctx = _keyFor(i).currentContext;
-        if (ctx != null) Scrollable.ensureVisible(ctx, duration: Duration.zero);
-      }
+      _scrollToMargin();
       final mctx = _mwKey.currentContext;
       if (_mwFocus && mctx != null) {
         Scrollable.ensureVisible(mctx, duration: Duration.zero);
       }
     });
+  }
+
+  // scrolloff: a kurzortól 5 sornak látszania kell felül és alul is (ahol van sor).
+  // A nézet csak akkor mozog, ha a határsor kilógna; a kurzor mozgása iránya nem számít.
+  void _scrollToMargin() {
+    const margin = 5;
+    if (!_scroll.hasClients) return;
+    final view = _viewKey.currentContext?.findRenderObject();
+    if (view is! RenderBox || !view.hasSize) return;
+    final viewTop = view.localToGlobal(Offset.zero).dy;
+    final viewBottom = viewTop + view.size.height;
+
+    RenderBox? boxAt(int i) {
+      final rb = _keyFor(i).currentContext?.findRenderObject();
+      return rb is RenderBox && rb.hasSize ? rb : null;
+    }
+
+    var delta = 0.0;
+    final upper = boxAt((_row - margin).clamp(0, _lines.length - 1));
+    if (upper != null) {
+      final y = upper.localToGlobal(Offset.zero).dy;
+      if (y < viewTop) delta = y - viewTop;
+    }
+    if (delta == 0) {
+      final lower = boxAt((_row + margin).clamp(0, _lines.length - 1));
+      if (lower != null) {
+        final yb = lower.localToGlobal(Offset.zero).dy + lower.size.height;
+        if (yb > viewBottom) delta = yb - viewBottom;
+      }
+    }
+    if (delta == 0) return;
+    final pos = _scroll.position;
+    final target = (pos.pixels + delta).clamp(pos.minScrollExtent, pos.maxScrollExtent);
+    if (target != pos.pixels) _scroll.jumpTo(target);
   }
 
   // ---- szekció létrehozása (ms, vagy mw Enter) ----
@@ -973,6 +1005,8 @@ class _VimEditorState extends State<VimEditor> {
                 Expanded(
                   // a szerkesztő teljes szélességű marad, az mw panel fölötte lebeg
                   child: ListView(
+                    key: _viewKey,
+                    controller: _scroll,
                     children: [
                       for (var i = 0; i < _lines.length; i++)
                         _buildRow(i, cs),
