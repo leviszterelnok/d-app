@@ -77,6 +77,18 @@ Platform-mappák: `android`, `ios`, `linux`, `macos`, `web`, `windows`. Függős
 - Hibás parancs: piros „Nincs ilyen parancs: :xyz” a státuszsor bal oldalán, nincs értesítés. Új parancs (`:`) kezdésekor a hiba törlődik. Üres parancs nem csinál semmit.
 - `:wa` (megszokásból gyakran beírt hibás parancs): csak egy számot ír ki, ahányszor eddig beírtam. A szám a Drive-on, `appdata/wa.bin`-ben van (`kWaPath`, szövegként). Ha a betöltése nem sikerült, nem írja felül, és sima hibát mutat.
 
+## Asztali munkaterület (lapok)
+
+A `d_app/lib/desktop_workspace.dart` kezeli (asztalon; mobilon nem fut). Lapok és osztott nézet: a levelek lapok, az elágazások egymás mellett vagy alatt vannak. A Napló egyszerre egyszer nyitható. A Beállítások lap példa: egyelőre a fiók újrakötése.
+
+- `Ctrl+Shift+P`: választó. `j`/`k` vagy nyilak mozognak, `Enter` jobbra nyit (split), `o` az aktuális helyen nyit, `Esc` bezár.
+- `Alt+h/j/k/l`: fókusz a szomszédos lapra.
+- `Alt+Shift+h/j/k/l`: a lap mozgatása (szomszéddal cserél; szélen új oszlopot/sort nyit).
+- `Alt+1…9`: fókusz a számozott lapra. Nyitáskor a legkisebb szabad szám jár, záráskor felszabadul.
+- `Alt+c`: az aktuális lap bezárása.
+
+A szerkesztő az Alt és Ctrl+Shift kombinációkat nem kezeli, azok a munkaterületre mennek.
+
 ## Build és futtatás
 
 ```sh

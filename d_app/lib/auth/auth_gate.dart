@@ -22,7 +22,9 @@ const _pinPath = "profile/pin.json";
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key, required this.builder});
 
-  final Widget Function(DriveClient drive) builder;
+  // a második paraméter: fiók újrakötése (a beállításokból is hívható)
+  final Widget Function(DriveClient drive, Future<void> Function() reconnect)
+      builder;
 
   @override
   State<AuthGate> createState() => _AuthGateState();
@@ -142,7 +144,7 @@ class _AuthGateState extends State<AuthGate> {
           onUnlocked: () => setState(() => _stage = _Stage.done),
         );
       case _Stage.done:
-        return widget.builder(_drive!);
+        return widget.builder(_drive!, _reconnect);
       case _Stage.error:
         return AuthErrorScreen(
           message: _error,

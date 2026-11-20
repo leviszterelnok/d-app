@@ -33,9 +33,11 @@ class _Note {
 }
 
 class VimEditor extends StatefulWidget {
-  const VimEditor({super.key, required this.drive});
+  const VimEditor({super.key, required this.drive, this.focus});
 
   final DriveClient drive;
+  // a munkaterület adja a fókuszt (asztal); nélküle saját fókusz van
+  final FocusNode? focus;
 
   @override
   State<VimEditor> createState() => _VimEditorState();
@@ -46,7 +48,7 @@ class _VimEditorState extends State<VimEditor> {
   static const double _lineHeight = 1.5;
   static const double _gutterWidth = 48;
 
-  final FocusNode _focus = FocusNode();
+  late final FocusNode _focus = widget.focus ?? FocusNode();
   final List<GlobalKey> _rowKeys = []; // soronkénti kulcs, görgetéshez
 
   List<String> _lines = [""];
@@ -106,7 +108,7 @@ class _VimEditorState extends State<VimEditor> {
   void dispose() {
     _saveTimer?.cancel();
     if (_loaded) _save(); // kilépéskor az utolsó változást is elmentjük
-    _focus.dispose();
+    if (widget.focus == null) _focus.dispose();
     super.dispose();
   }
 
@@ -263,6 +265,11 @@ class _VimEditorState extends State<VimEditor> {
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
+    // Alt és Ctrl+Shift kombinációk a munkaterületé (lapok, választó)
+    final hk = HardwareKeyboard.instance;
+    if (hk.isAltPressed || (hk.isControlPressed && hk.isShiftPressed)) {
+      return KeyEventResult.ignored;
+    }
     if (!_loaded) return KeyEventResult.handled; // betöltés előtt nem írunk
     setState(() {
       if (_cmdMode) {

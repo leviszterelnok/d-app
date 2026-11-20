@@ -3,8 +3,8 @@ import "package:flutter/material.dart";
 
 import "auth/auth_gate.dart";
 import "cloud/drive_client.dart";
+import "desktop_workspace.dart";
 import "mobile_editor.dart";
-import "vim_editor.dart";
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
@@ -19,25 +19,29 @@ class MyApp extends StatelessWidget {
         useMaterial3: true,
         colorSchemeSeed: Colors.blueGrey,
       ),
-      home: AuthGate(builder: (drive) => EditorPage(drive: drive)),
+      home: AuthGate(
+        builder: (drive, reconnect) =>
+            EditorPage(drive: drive, onReconnect: reconnect),
+      ),
     );
   }
 }
 
 class EditorPage extends StatelessWidget {
-  const EditorPage({super.key, required this.drive});
+  const EditorPage({super.key, required this.drive, required this.onReconnect});
 
   final DriveClient drive;
+  final Future<void> Function() onReconnect;
 
   @override
   Widget build(BuildContext context) {
-    // Mobilon egyszerű szövegmező (billentyűzet nyílik), asztalon a vim-szerkesztő.
+    // Mobilon egyszerű szövegmező (billentyűzet nyílik), asztalon a lapos munkaterület.
     final mobile = defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS;
     return Scaffold(
       body: mobile
           ? MobileEditor(drive: drive)
-          : VimEditor(drive: drive),
+          : DesktopWorkspace(drive: drive, onReconnect: onReconnect),
     );
   }
 }
