@@ -79,15 +79,24 @@ Platform-mappák: `android`, `ios`, `linux`, `macos`, `web`, `windows`. Függős
 
 ## Asztali munkaterület (lapok)
 
-A `d_app/lib/desktop_workspace.dart` kezeli (asztalon; mobilon nem fut). Lapok és osztott nézet: a levelek lapok, az elágazások egymás mellett vagy alatt vannak. A Napló egyszerre egyszer nyitható. A Beállítások lap példa: egyelőre a fiók újrakötése.
+A `d_app/lib/desktop_workspace.dart` kezeli (asztalon; mobilon nem fut).
 
-- `Ctrl+Shift+P`: választó. `j`/`k` vagy nyilak mozognak, `Enter` jobbra nyit (split), `o` az aktuális helyen nyit, `Esc` bezár.
-- `Alt+h/j/k/l`: fókusz a szomszédos lapra.
-- `Alt+Shift+h/j/k/l`: a lap mozgatása (szomszéddal cserél; szélen új oszlopot/sort nyit).
-- `Alt+1…9`: fókusz a számozott lapra. Nyitáskor a legkisebb szabad szám jár, záráskor felszabadul.
+Fogalmak:
+- **Lap**: egy nézet (napló, beállítások). Számjelet kap (1–9), záráskor felszabadul. A Napló egyszerre egyszer nyitható.
+- **Csoport**: számozott (1–9) lapcsoport, saját lapokkal és ablak-elrendezéssel. A rejtett csoportok állapota megmarad.
+- **Ablak**: a csoport egy része, egy lapot mutat. Egyelőre csak jobbra osztás van.
+- **Tabsáv** (felül): csoportszámok és lapjelek; középen az aktuális lap neve. Ha a bal oldali elemek elérnék a feliratot, a többi a felirat után folytatódik.
+- **Vim-sáv** (alul): globális, ha van nyitott napló.
+
+Billentyűk:
+- `Ctrl+Shift+P`: választó. `j`/`k` vagy nyilak, `Enter` új lap jobbra, `o` új lap az aktuális ablakban, `Esc` bezár.
+- `Ctrl+W` + `h/j/k/l`: ablakok közötti mozgás a csoporton belül.
+- `Alt+1…9`: csoportra ugrás.
+- `Alt+Shift+1…9`: az aktuális lap átvitele abba a csoportba (ha nincs, létrejön).
 - `Alt+c`: az aktuális lap bezárása.
+- Beállítások lapon: `j`/`k`, `Enter`. Tételei: fiók újrakötése, PIN változtatása.
 
-A szerkesztő az Alt és Ctrl+Shift kombinációkat nem kezeli, azok a munkaterületre mennek.
+A szerkesztő a Ctrl- és Alt-kombinációkat továbbengedi a munkaterületnek.
 
 ## Build és futtatás
 

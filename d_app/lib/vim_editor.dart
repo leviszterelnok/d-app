@@ -33,17 +33,27 @@ class _Note {
 }
 
 class VimEditor extends StatefulWidget {
-  const VimEditor({super.key, required this.drive, this.focus});
+  const VimEditor({
+    super.key,
+    required this.drive,
+    this.focus,
+    this.onChanged,
+    this.passKeys,
+  });
 
   final DriveClient drive;
   // a munkaterület adja a fókuszt (asztal); nélküle saját fókusz van
   final FocusNode? focus;
+  // állapotváltozás után hívódik (a munkaterület a globális vim-sávot frissíti)
+  final VoidCallback? onChanged;
+  // igaz esetén a billentyű a munkaterülethez megy (pl. Ctrl+W után)
+  final bool Function()? passKeys;
 
   @override
-  State<VimEditor> createState() => _VimEditorState();
+  State<VimEditor> createState() => VimEditorState();
 }
 
-class _VimEditorState extends State<VimEditor> {
+class VimEditorState extends State<VimEditor> {
   static const double _fontSize = 16;
   static const double _lineHeight = 1.5;
   static const double _gutterWidth = 48;
@@ -268,11 +278,10 @@ class _VimEditorState extends State<VimEditor> {
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
-    // Alt és Ctrl+Shift kombinációk a munkaterületé (lapok, választó)
+    // Alt és Ctrl kombinációk a munkaterületé (lapok, ablakok, választó)
     final hk = HardwareKeyboard.instance;
-    if (hk.isAltPressed || (hk.isControlPressed && hk.isShiftPressed)) {
-      return KeyEventResult.ignored;
-    }
+    if (hk.isAltPressed || hk.isControlPressed) return KeyEventResult.ignored;
+    if (widget.passKeys?.call() ?? false) return KeyEventResult.ignored;
     if (!_loaded) return KeyEventResult.handled; // betöltés előtt nem írunk
     setState(() {
       if (_cmdMode) {
@@ -296,6 +305,7 @@ class _VimEditorState extends State<VimEditor> {
     });
     _ensureVisible();
     _scheduleSave();
+    widget.onChanged?.call();
     return KeyEventResult.handled;
   }
 
@@ -917,6 +927,7 @@ class _VimEditorState extends State<VimEditor> {
       _savedJournal = _journalJson();
       _savedQt = _qtaskJson();
       setState(() => _loaded = true);
+      widget.onChanged?.call();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _focus.requestFocus();
       });
@@ -1013,7 +1024,6 @@ class _VimEditorState extends State<VimEditor> {
                     ],
                   ),
                 ),
-                _buildStatusBar(cs),
               ],
             ),
             if (_mwOpen)
@@ -1274,7 +1284,8 @@ class _VimEditorState extends State<VimEditor> {
     );
   }
 
-  Widget _buildStatusBar(ColorScheme cs) {
+  // a vim-sáv: a munkaterület a saját alján jeleníti meg
+  Widget buildStatusBar(ColorScheme cs) {
     final label = _mqInput ? "INPUT" : _mwFocus ? "VIEW" : switch (_mode) {
       _Mode.insert => "INSERT",
       _Mode.visual => "VISUAL",

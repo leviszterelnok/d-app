@@ -11,7 +11,7 @@ import "auth_screens.dart";
 
 enum _Stage { loading, connect, pinSetup, pinLock, done, error }
 
-const _pinPath = "profile/pin.json";
+const kPinPath = "profile/pin.json";
 
 // Indítási lánc:
 // 1. van-e helyi refresh token? ha nincs → fiók összekötése
@@ -73,7 +73,7 @@ class _AuthGateState extends State<AuthGate> {
 
   Future<void> _enter(GoogleSession session) async {
     final drive = DriveClient(session);
-    final raw = await drive.read(_pinPath);
+    final raw = await drive.read(kPinPath);
     if (!mounted) return;
     _drive = drive;
     if (raw == null) {
@@ -87,7 +87,7 @@ class _AuthGateState extends State<AuthGate> {
   Future<void> _savePin(String pin) async {
     setState(() => _stage = _Stage.loading);
     try {
-      await _drive!.write(_pinPath, jsonEncode({"pin": pin}));
+      await _drive!.write(kPinPath, jsonEncode({"pin": pin}));
       _pin = pin;
       if (mounted) setState(() => _stage = _Stage.done);
     } catch (e) {
