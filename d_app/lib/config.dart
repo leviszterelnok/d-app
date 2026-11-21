@@ -1,3 +1,5 @@
+import "package:flutter/material.dart";
+
 // Beállítások. Ezeket érdemes itt átírni.
 
 // A vázlat-lista panel neve (státuszsor, értesítések).
@@ -17,5 +19,6 @@ const String kGoogleClientId =
     "534920409300-g2vfo869cgc1104ieq8ls7c32ba7smtp.apps.googleusercontent.com";
 
 // Egyetlen kiemelő szín minden kijelöléshez (kurzor, kijelölés, aktív lap, osztás).
+// Ugyanaz, mint az eddigi vim-kurzor színe (Colors.green).
 // Kivétel: a beviteli (INPUT) mód saját kék színei.
-const Color kAccent = Color(0xFF4CAF50);
+const Color kAccent = Colors.green;
