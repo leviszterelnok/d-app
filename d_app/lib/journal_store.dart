@@ -3,12 +3,12 @@ import "dart:convert";
 import "cloud/drive_client.dart";
 import "storage_paths.dart";
 
-// A napló egy JSON fájl. Csak a szekciófejlécek szintje van tárolva; a szöveg
-// szintjét a szerkezet adja (a legbelső nyitott szekció szintje + 1).
-// v1 (régi): {"lines": [str], "sec": [bool]} + külön qtask.json.
-// v2/v3 (régi): {"v", "lines": [{"t", "s"?, "l"?}], "qtask": [...]}, a "l" minden sornál lehetett.
-// v4 (új): {"v": 4, "lines": [{"t", "s"?, "l"? (csak fejlécnél)}], "qtask": [...]}.
-const int kJournalVersion = 4;
+// A napló egy JSON fájl. Minden sornak van szintje (behúzás), a fejléc egy jelölés.
+// Gyerek az, ami beljebb van: a szint a fába rendezést adja, nincs külön hatókör.
+// v1: {"lines": [str], "sec": [bool]} + külön qtask.json (régi).
+// v2–v4: a szintek a régi szabályokkal (átalakítva, régi nyers tartalom backupolva).
+// v5 (új): {"v": 5, "lines": [{"t", "s"?, "l"?}], "qtask": [...]}.
+const int kJournalVersion = 5;
 
 class JournalDoc {
   JournalDoc({
@@ -21,9 +21,8 @@ class JournalDoc {
   });
 
   final List<String> lines;
-  final List<bool> sec; // szekció-e a sor
-  // a sor megjelenítési szintje (fejlécnél a fejléc szintje, szövegnél a szerkezetből)
-  final List<int> lvl;
+  final List<bool> sec; // fejléc-e a sor
+  final List<int> lvl; // a sor szintje (behúzása)
   final List<Map<String, String>> qtask;
   // régi fájlok nyers tartalma, ha ebből lett átalakítva (backuphoz)
   final String? legacyJournal;
@@ -39,35 +38,24 @@ String encodeJournal(JournalDoc d) => jsonEncode({
           {
             "t": d.lines[i],
             if (d.sec[i]) "s": true,
-            if (d.sec[i] && d.lvl[i] != 0) "l": d.lvl[i],
+            if (d.lvl[i] != 0) "l": d.lvl[i],
           },
       ],
       "qtask": d.qtask,
     });
 
-// Szekciók szerkezete. Soronként a megjelenítési szint: fejlécnél a fejléc szintje
-// (legfeljebb a nyitott szekció szintje + 1), szövegnél a legbelső nyitott szekció
-// szintje + 1. Egy nyitott szekció zárul azonos vagy kisebb szintű fejlécnél, vagy
-// két üres sornál. Az upto sor előtt nyitott szekciók szintjei az openOut-ba kerülnek.
-List<int> depthsFrom(
-  List<String> lines,
-  List<bool> sec,
-  List<int> lvl, {
-  int? upto,
-  List<int>? openOut,
-}) {
-  final n = upto ?? lines.length;
+// Régi (v1–v4) szintek levezetése: a szöveg szintje a legbelső nyitott fejléc + 1.
+// Csak az átalakításhoz kell.
+List<int> _legacyDepths(List<String> lines, List<bool> sec, List<int> lvl) {
   final out = <int>[];
-  final open = openOut ?? <int>[];
-  open.clear();
+  final open = <int>[];
   var blanks = 0;
-  for (var i = 0; i < n; i++) {
+  for (var i = 0; i < lines.length; i++) {
     if (sec[i]) {
       blanks = 0;
       while (open.isNotEmpty && open.last >= lvl[i]) {
         open.removeLast();
       }
-      // a fejléc szintje legfeljebb a nyitott szekció alatti szint lehet
       final cap = open.isEmpty ? 0 : open.last + 1;
       final eff = lvl[i] < 0 ? 0 : (lvl[i] > cap ? cap : lvl[i]);
       out.add(eff);
@@ -133,7 +121,7 @@ JournalDoc decodeJournal(String? journal, String? qtaskRaw) {
   }
   final m = jsonDecode(journal) as Map<String, dynamic>;
   final v = m["v"];
-  if (v == kJournalVersion || v == 2 || v == 3) {
+  if (v == 2 || v == 3 || v == 4 || v == kJournalVersion) {
     final lines = <String>[];
     final sec = <bool>[];
     final lvl = <int>[];
@@ -148,14 +136,14 @@ JournalDoc decodeJournal(String? journal, String? qtaskRaw) {
       sec.add(false);
       lvl.add(0);
     }
-    final qtask = _parseQtaskList(m["qtask"] as List? ?? []);
+    final isNew = v == kJournalVersion;
     return JournalDoc(
       lines: lines,
       sec: sec,
-      lvl: depthsFrom(lines, sec, lvl),
-      qtask: qtask,
-      legacyJournal: v == kJournalVersion ? null : journal,
-      legacyQtask: v == kJournalVersion ? null : qtaskRaw,
+      lvl: isNew ? lvl : _legacyDepths(lines, sec, lvl),
+      qtask: _parseQtaskList(m["qtask"] as List? ?? []),
+      legacyJournal: isNew ? null : journal,
+      legacyQtask: isNew ? null : qtaskRaw,
     );
   }
   // v1
@@ -169,7 +157,7 @@ JournalDoc decodeJournal(String? journal, String? qtaskRaw) {
   return JournalDoc(
     lines: lines,
     sec: sec,
-    lvl: depthsFrom(lines, sec, zero),
+    lvl: _legacyDepths(lines, sec, zero),
     qtask: _parseQtaskRaw(qtaskRaw),
     legacyJournal: journal,
     legacyQtask: qtaskRaw,
