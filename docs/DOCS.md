@@ -57,6 +57,7 @@ Platform-mappák: `android`, `ios`, `linux`, `macos`, `web`, `windows`. Függős
 - `ms`: a sor szövege lesz a szekció neve. Ha a fölötte lévő sor nem üres, a szekció elé üres sor kerül. A kurzor a szekció alatti sorba ugrik (ha nincs, létrejön). Ha van azonos nevű QTask elem, az alap szövege a szekció alá kerül, a kurzor annak a végére.
 - `mc`: kódblokk (` ``` ` sorok közé).
 - `mq`: INPUT mód, lásd lent.
+- `J` / `K`: következő / előző sor, amelynek mélysége nem nagyobb (a saját ágat átugorja). `H`: szülő szekció. `L`: első gyerek. Darabszámmal is működik.
 - `mw`: a QTask panel. Ha zárva van, megnyitja és fókuszba viszi; ha nyitva van, de a szövegben vagy, a fókuszt a panelre viszi; ha a panelen vagy, bezárja.
 
 **INPUT mód (`mq`)**
