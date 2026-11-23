@@ -695,9 +695,10 @@ class VimEditorState extends State<VimEditor> {
   int _colAt(int i, Offset global) {
     final rb = _keyFor(i).currentContext!.findRenderObject()! as RenderBox;
     final origin = rb.localToGlobal(Offset.zero);
-    final x = global.dx - origin.dx - _gutterWidth;
+    final indentPx = _lvl[i] * _indentStep;
+    final x = global.dx - origin.dx - _gutterWidth - indentPx;
     final y = global.dy - origin.dy;
-    final textW = rb.size.width - _gutterWidth;
+    final textW = rb.size.width - _gutterWidth - _lvl[i] * _indentStep;
     final tp = TextPainter(
       text: TextSpan(
         text: _lines[i],
@@ -1343,7 +1344,12 @@ class VimEditorState extends State<VimEditor> {
     // a sor, ha a szöveg több sorra törik: a számozás mellett pöttyös vonal fut le a következő számig
     final row = LayoutBuilder(
       builder: (context, bc) {
-        final wrapped = _isWrapped(_lines[i], base, bc.maxWidth - _gutterWidth);
+        final indentPx = depth * _indentStep;
+        final wrapped = _isWrapped(
+          _lines[i],
+          base,
+          bc.maxWidth - _gutterWidth - indentPx,
+        );
         final content = Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
