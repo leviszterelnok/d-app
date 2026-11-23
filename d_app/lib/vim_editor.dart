@@ -9,6 +9,7 @@ import "package:google_fonts/google_fonts.dart";
 
 import "cloud/drive_client.dart";
 import "config.dart";
+import "journal_store.dart";
 import "storage_paths.dart";
 import "widgets/copyable_error.dart";
 
@@ -58,6 +59,7 @@ class VimEditorState extends State<VimEditor> {
   static const double _fontSize = 16;
   static const double _lineHeight = 1.5;
   static const double _gutterWidth = 48;
+  static const double _indentStep = 24; // egy szekció-szint behúzása
 
   late final FocusNode _focus = widget.focus ?? FocusNode();
   final List<GlobalKey> _rowKeys = []; // soronkénti kulcs, görgetéshez
@@ -66,6 +68,7 @@ class VimEditorState extends State<VimEditor> {
 
   List<String> _lines = [""];
   List<bool> _sec = [false]; // szekció-jelölő soronként, a szövegen kívül
+  List<int> _lvl = [0]; // szekció szintje soronként (alszekciókhoz)
   int _row = 0;
   int _col = 0;
   _Mode _mode = _Mode.normal;
@@ -75,6 +78,11 @@ class VimEditorState extends State<VimEditor> {
   int? _anchor; // vizuális módban a kijelölés kezdősora
   List<String> _register = [];
   List<bool> _regSec = [];
+  List<int> _regLvl = [];
+  // régi (v1) napló: a backup-hoz szükséges nyers tartalom, és hogy még át kell-e alakítani
+  String? _legacyJournal;
+  String? _legacyQtask;
+  bool _legacyPending = false;
   int? _pressRow; // egérrel lenyomott sor (húzáshoz), null ha nincs lenyomva
   bool _pressDrag = false; // volt-e húzás a lenyomás óta
 
@@ -99,7 +107,6 @@ class VimEditorState extends State<VimEditor> {
   Timer? _saveTimer;
   Future<bool> _saveChain = Future.value(true); // a mentések sorban futnak
   String _savedJournal = "";
-  String _savedQt = "";
 
   // parancssor (":"), a státuszsorban jelenik meg
   bool _cmdMode = false;
@@ -191,6 +198,7 @@ class VimEditorState extends State<VimEditor> {
   void _deleteLines(int from, int to) {
     _register = _lines.sublist(from, to + 1);
     _regSec = _sec.sublist(from, to + 1);
+    _regLvl = _lvl.sublist(from, to + 1);
     _removeLines(from, to);
     if (_lines.isEmpty) _insertLine(0, "");
     _row = from;
@@ -200,6 +208,7 @@ class VimEditorState extends State<VimEditor> {
   void _yankLines(int from, int to) {
     _register = _lines.sublist(from, to + 1);
     _regSec = _sec.sublist(from, to + 1);
+    _regLvl = _lvl.sublist(from, to + 1);
   }
 
   // kijelölés másolása a rendszer vágólapjára (sorok, \n-nel), értesítéssel.
@@ -272,7 +281,7 @@ class VimEditorState extends State<VimEditor> {
   void _paste(int at) {
     if (_register.isEmpty) return;
     for (var i = 0; i < _register.length; i++) {
-      _insertLine(at + i, _register[i], _regSec[i]);
+      _insertLine(at + i, _register[i], _regSec[i], _regLvl[i]);
     }
     _row = at;
     _col = 0;
@@ -299,21 +308,57 @@ class VimEditorState extends State<VimEditor> {
   // ---- sorok: szöveg és szekció-jelölő párhuzamosan ----
   // Minden sorváltozás ezeken megy, hogy a két lista hossza egyezzen.
 
-  void _insertLine(int at, String text, [bool sec = false]) {
+  void _insertLine(int at, String text, [bool sec = false, int lvl = 0]) {
     _lines.insert(at, text);
     _sec.insert(at, sec);
+    _lvl.insert(at, lvl);
   }
 
   void _removeLines(int from, int to) {
     _lines.removeRange(from, to + 1);
     _sec.removeRange(from, to + 1);
+    _lvl.removeRange(from, to + 1);
   }
 
   // üres sorból nem lehet szekció: ha a sor kiürül, a jelölés megszűnik
   void _syncSections() {
     for (var i = 0; i < _lines.length; i++) {
-      if (_lines[i].isEmpty) _sec[i] = false;
+      if (_lines[i].isEmpty) {
+        _sec[i] = false;
+        _lvl[i] = 0;
+      }
     }
+  }
+
+  // Szekciók hatóköre: egy nyitott szekció zárul egy azonos vagy kisebb szintű
+  // szekciónál, vagy két üres sornál. Soronként visszaadja a behúzási szintet:
+  // szekciósornál a saját szintjét, egyébként a legbelső nyitott szekció szintje + 1.
+  // Az openOut (ha van) a nyitott szekciók szintjeit kapja a upto sor előtt.
+  List<int> _indentLevels({int? upto, List<int>? openOut}) {
+    final n = upto ?? _lines.length;
+    final out = <int>[];
+    final open = openOut ?? <int>[];
+    open.clear();
+    var blanks = 0;
+    for (var i = 0; i < n; i++) {
+      if (_sec[i]) {
+        blanks = 0;
+        while (open.isNotEmpty && open.last >= _lvl[i]) {
+          open.removeLast();
+        }
+        out.add(_lvl[i]);
+        open.add(_lvl[i]);
+        continue;
+      }
+      if (_lines[i].trim().isEmpty) {
+        blanks++;
+        if (blanks >= 2) open.clear();
+      } else {
+        blanks = 0;
+      }
+      out.add(open.isEmpty ? 0 : open.last + 1);
+    }
+    return out;
   }
 
   // ---- szó mozgás (csak soron belül) ----
@@ -828,12 +873,17 @@ class VimEditorState extends State<VimEditor> {
   void _makeSection(int row, {bool blankAbove = true}) {
     final name = _lines[row].trim();
     if (name.isEmpty) return;
+    // szint: a legbelső nyitott szekció alszekciója lesz (különben felső szint)
+    final open = <int>[];
+    _indentLevels(upto: row, openOut: open);
+    final level = open.isEmpty ? 0 : open.last + 1;
     // ha a fölötte lévő sor nem üres, a szekció elé üres sor kerül
     if (blankAbove && row > 0 && _lines[row - 1].trim().isNotEmpty) {
       _insertLine(row, "");
       row++;
     }
     _sec[row] = true;
+    _lvl[row] = level;
 
     final idx = _mq.lastIndexWhere((e) => e.name == name);
     final base = idx < 0 ? "" : _mq[idx].base;
@@ -1003,6 +1053,9 @@ class VimEditorState extends State<VimEditor> {
       case "d":
         _mwDelete();
         break;
+      case "s":
+        _mwInsert();
+        break;
       case "m":
         _pending = "m";
         break;
@@ -1095,11 +1148,12 @@ class VimEditorState extends State<VimEditor> {
 
   // ---- perzisztencia: napló és QTask a Drive-on ----
 
-  String _journalJson() => jsonEncode({"lines": _lines, "sec": _sec});
-
-  String _qtaskJson() => jsonEncode([
-        for (final e in _mq) {"name": e.name, "base": e.base},
-      ]);
+  String _journalJson() => encodeJournal(JournalDoc(
+        lines: _lines,
+        sec: _sec,
+        lvl: _lvl,
+        qtask: [for (final e in _mq) {"name": e.name, "base": e.base}],
+      ));
 
   Future<void> _load() async {
     try {
@@ -1108,28 +1162,26 @@ class VimEditorState extends State<VimEditor> {
         widget.drive.read(_qtaskPath),
       ]);
       if (!mounted) return;
-      if (j != null) {
-        final m = jsonDecode(j) as Map<String, dynamic>;
-        final lines = List<String>.from(m["lines"] as List);
-        final sec = List<bool>.from(m["sec"] as List);
-        _lines = lines.isEmpty ? [""] : lines;
-        _sec = sec.length == _lines.length
-            ? sec
-            : List<bool>.filled(_lines.length, false);
-      }
-      if (q != null) {
-        final items = jsonDecode(q) as List;
-        _mq
-          ..clear()
-          ..addAll([
-            for (final e in items)
-              _MqItem(e["name"] as String, e["base"] as String),
-          ]);
-      }
-      _savedJournal = _journalJson();
-      _savedQt = _qtaskJson();
-      setState(() => _loaded = true);
+      final doc = decodeJournal(j, q);
+      _lines = doc.lines;
+      _sec = doc.sec;
+      _lvl = doc.lvl;
+      _mq
+        ..clear()
+        ..addAll([for (final e in doc.qtask) _MqItem(e["name"]!, e["base"]!)]);
+      _legacyJournal = doc.legacyJournal;
+      _legacyQtask = doc.legacyQtask;
+      _legacyPending = doc.migrated;
+      // régi fájlnál az első mentés (backup + új formátum) azonnal lefut
+      _savedJournal = doc.migrated ? "" : _journalJson();
+      setState(() {
+        _loaded = true;
+        if (doc.migrated) {
+          _notify("Régi napló átalakítva, a másolat a backup mappában maradt");
+        }
+      });
       widget.onChanged?.call();
+      if (doc.migrated) _flushAll();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _focus.requestFocus();
       });
@@ -1158,16 +1210,15 @@ class VimEditorState extends State<VimEditor> {
 
   Future<bool> _doSave() async {
     final j = _journalJson();
-    final q = _qtaskJson();
+    if (j == _savedJournal) return true;
     try {
-      if (j != _savedJournal) {
-        await widget.drive.write(_journalPath, j);
-        _savedJournal = j;
+      if (_legacyPending) {
+        // előbb a másolat, csak utána írunk át bármit
+        await backupLegacy(widget.drive, _legacyJournal, _legacyQtask);
+        _legacyPending = false;
       }
-      if (q != _savedQt) {
-        await widget.drive.write(_qtaskPath, q);
-        _savedQt = q;
-      }
+      await widget.drive.write(_journalPath, j);
+      _savedJournal = j;
       if (mounted && _saveError != null) setState(() => _saveError = null);
       return true;
     } catch (e) {
@@ -1205,6 +1256,7 @@ class VimEditorState extends State<VimEditor> {
       );
     }
     final cs = Theme.of(context).colorScheme;
+    final indents = _indentLevels();
     return Focus(
       focusNode: _focus,
       onKeyEvent: _onKey,
@@ -1227,7 +1279,7 @@ class VimEditorState extends State<VimEditor> {
                       controller: _scroll,
                       children: [
                         for (var i = 0; i < _lines.length; i++)
-                          _buildRow(i, cs),
+                          _buildRow(i, cs, indents[i]),
                       ],
                     ),
                   ),
@@ -1258,7 +1310,7 @@ class VimEditorState extends State<VimEditor> {
     );
   }
 
-  Widget _buildRow(int i, ColorScheme cs) {
+  Widget _buildRow(int i, ColorScheme cs, int depth) {
     final isCur = i == _row;
     final isSec = _sec[i];
     final size = isSec ? _fontSize * 1.5 : _fontSize;
@@ -1298,11 +1350,14 @@ class VimEditorState extends State<VimEditor> {
               ),
             ),
             Expanded(
-              child: divider != null && !(isCur && !_mwFocus)
-                  ? _buildDivider(divider, base, cs)
-                  : isCur && !_mwFocus
-                      ? _buildCursorLine(base)
-                      : Text(_lines[i], style: base),
+              child: Padding(
+                padding: EdgeInsets.only(left: depth * _indentStep),
+                child: divider != null && !(isCur && !_mwFocus)
+                    ? _buildDivider(divider, base, cs)
+                    : isCur && !_mwFocus
+                        ? _buildCursorLine(base)
+                        : Text(_lines[i], style: base),
+              ),
             ),
           ],
         );

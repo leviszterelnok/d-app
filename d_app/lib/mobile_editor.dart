@@ -5,6 +5,7 @@ import "package:flutter/material.dart";
 
 import "cloud/drive_client.dart";
 import "config.dart";
+import "journal_store.dart";
 import "storage_paths.dart";
 import "widgets/copyable_error.dart";
 
@@ -99,7 +100,10 @@ class _MobileEditorState extends State<MobileEditor>
   Timer? _saveTimer;
   Future<bool> _saveChain = Future.value(true);
   String _savedJournal = "";
-  String _savedQt = "";
+  List<int> _lvlM = [0]; // szekció szintek a betöltött fájlból (alszekciók)
+  String? _legacyJournal;
+  String? _legacyQtask;
+  bool _legacyPending = false;
   final FocusNode _editorFocus = FocusNode();
   final FocusNode _addFocus = FocusNode();
   final TextEditingController _addCtrl = TextEditingController();
@@ -155,12 +159,17 @@ class _MobileEditorState extends State<MobileEditor>
       for (var i = 0; i < lines.length; i++)
         i < _cur.sec.length && _cur.sec[i],
     ];
-    return jsonEncode({"lines": lines, "sec": sec});
+    // a szintek csak akkor maradnak meg, ha a sorok száma nem változott
+    final lvl = lines.length == _lvlM.length
+        ? _lvlM
+        : List<int>.filled(lines.length, 0);
+    return encodeJournal(JournalDoc(
+      lines: lines,
+      sec: sec,
+      lvl: lvl,
+      qtask: [for (final e in _mq) {"name": e.name, "base": e.base}],
+    ));
   }
-
-  String _qtaskJson() => jsonEncode([
-        for (final e in _mq) {"name": e.name, "base": e.base},
-      ]);
 
   Future<void> _load() async {
     try {
@@ -169,30 +178,21 @@ class _MobileEditorState extends State<MobileEditor>
         widget.drive.read(kQtaskPath),
       ]);
       if (!mounted) return;
-      if (j != null) {
-        final m = jsonDecode(j) as Map<String, dynamic>;
-        final lines = List<String>.from(m["lines"] as List);
-        final sec = List<bool>.from(m["sec"] as List);
-        final text = lines.join("\n");
-        final s = sec.length == lines.length
-            ? sec
-            : List<bool>.filled(lines.length, false);
-        _cur = _Snap(text, s, 0);
-        _ctrl.sec = s;
-        _ctrl.value = TextEditingValue(text: text);
-      }
-      if (q != null) {
-        final items = jsonDecode(q) as List;
-        _mq
-          ..clear()
-          ..addAll([
-            for (final e in items)
-              _MqItem(e["name"] as String, e["base"] as String),
-          ]);
-      }
-      _savedJournal = _journalJson();
-      _savedQt = _qtaskJson();
+      final doc = decodeJournal(j, q);
+      final text = doc.lines.join("\n");
+      _cur = _Snap(text, doc.sec, 0);
+      _ctrl.sec = doc.sec;
+      _ctrl.value = TextEditingValue(text: text);
+      _lvlM = doc.lvl;
+      _mq
+        ..clear()
+        ..addAll([for (final e in doc.qtask) _MqItem(e["name"]!, e["base"]!)]);
+      _legacyJournal = doc.legacyJournal;
+      _legacyQtask = doc.legacyQtask;
+      _legacyPending = doc.migrated;
+      _savedJournal = doc.migrated ? "" : _journalJson();
       setState(() => _loaded = true);
+      if (doc.migrated) _flushAll();
     } catch (e) {
       if (mounted) setState(() => _loadError = e.toString());
     }
@@ -213,16 +213,15 @@ class _MobileEditorState extends State<MobileEditor>
 
   Future<bool> _doSave() async {
     final j = _journalJson();
-    final q = _qtaskJson();
+    if (j == _savedJournal) return true;
     try {
-      if (j != _savedJournal) {
-        await widget.drive.write(kJournalPath, j);
-        _savedJournal = j;
+      if (_legacyPending) {
+        // előbb a másolat, csak utána írunk át bármit
+        await backupLegacy(widget.drive, _legacyJournal, _legacyQtask);
+        _legacyPending = false;
       }
-      if (q != _savedQt) {
-        await widget.drive.write(kQtaskPath, q);
-        _savedQt = q;
-      }
+      await widget.drive.write(kJournalPath, j);
+      _savedJournal = j;
       return true;
     } catch (e) {
       if (mounted) _notify("Mentési hiba: $e");
