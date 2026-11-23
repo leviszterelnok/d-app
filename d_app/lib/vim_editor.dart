@@ -340,6 +340,14 @@ class VimEditorState extends State<VimEditor> {
     }
   }
 
+  // Új szekció szintje a sor helyén: szekciófán belül a legbelső nyitott szekció alá (alszekció),
+  // kívül felső szint.
+  int _scopeLevel(int row) {
+    final open = <int>[];
+    _indentLevels(upto: row, openOut: open);
+    return open.isEmpty ? 0 : open.last + 1;
+  }
+
   // Szekciók hatóköre (lásd journal_store.depthsFrom): nyitott szekció szintjei az upto előtt.
   List<int> _indentLevels({int? upto, List<int>? openOut}) =>
       depthsFrom(_lines, _sec, _lvl, upto: upto, openOut: openOut);
@@ -499,7 +507,7 @@ class VimEditorState extends State<VimEditor> {
       _pending = "";
       if (p == "d" && ch == "d") _deleteLines(_row, last);
       if (p == "y" && ch == "y") _yankLines(_row, last);
-      if (p == "m" && ch == "s") _makeSection(_row);
+      if (p == "m" && ch == "s") _makeSection(_row, level: _scopeLevel(_row));
       if (p == "m" && ch == "q") _startMq();
       if (p == "m" && ch == "w") _toggleMw();
       if (p == "c" && ch == "v") _pasteClipboard();
