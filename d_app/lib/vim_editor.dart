@@ -193,10 +193,33 @@ class VimEditorState extends State<VimEditor> {
     return base > 0 ? base - 1 : 0;
   }
 
-  // a sor saját szintjének léptetése (> <, Tab, Shift+Tab)
+  // A sor szintjének léptetése a gyerekeivel együtt (> és <).
+  // Beljebb csak akkor, ha az előző sornak van szülője, amelybe a sor bekerül
+  // (szint legfeljebb az előző sor szintje + 1). Kijjebb: a gyerekek a sorral mennek,
+  // a következő testvérek a sor gyerekei lesznek.
   void _shiftLevel(int d) {
-    final v = _lvl[_row] + d;
-    _lvl[_row] = v < 0 ? 0 : v;
+    final cur = _lvl[_row];
+    if (d > 0) {
+      final prev = _row > 0 ? _lvl[_row - 1] : -1;
+      if (cur > prev) return;
+    } else if (cur == 0) {
+      return;
+    }
+    _lvl[_row] = cur + d;
+    for (var j = _row + 1; j < _lines.length && _lvl[j] > cur; j++) {
+      _lvl[j] += d;
+    }
+  }
+
+  // A fa szabálya: az első sor 0, minden sor szintje legfeljebb az előző + 1.
+  // Törlés vagy beillesztés után ezzel állnak helyre a szintek.
+  void _normalizeLevels() {
+    if (_lvl.isEmpty) return;
+    _lvl[0] = 0;
+    for (var i = 1; i < _lvl.length; i++) {
+      if (_lvl[i] < 0) _lvl[i] = 0;
+      if (_lvl[i] > _lvl[i - 1] + 1) _lvl[i] = _lvl[i - 1] + 1;
+    }
   }
 
   void _backspace() {
@@ -296,6 +319,7 @@ class VimEditorState extends State<VimEditor> {
       }
       _clamp();
       _syncSections();
+      _normalizeLevels();
     });
     _ensureVisible();
     _scheduleSave();
@@ -435,6 +459,7 @@ class VimEditorState extends State<VimEditor> {
       }
       _clamp();
       _syncSections();
+      _normalizeLevels();
     });
     _ensureVisible();
     _scheduleSave();
@@ -455,8 +480,6 @@ class VimEditorState extends State<VimEditor> {
     } else if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
       _newline();
-    } else if (key == LogicalKeyboardKey.tab) {
-      _shiftLevel(HardwareKeyboard.instance.isShiftPressed ? -1 : 1);
     } else if (key == LogicalKeyboardKey.arrowLeft) {
       _col--;
     } else if (key == LogicalKeyboardKey.arrowRight) {
