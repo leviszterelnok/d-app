@@ -1278,28 +1278,46 @@ class VimEditorState extends State<VimEditor> {
     );
 
     final selected = _mode == _Mode.visual && i >= _selFrom && i <= _selTo;
-    final row = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: _gutterWidth,
-          child: Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: Text(
-              "$num",
-              textAlign: TextAlign.right,
-              style: gutterStyle,
+    final divider = _dividerLabel(_lines[i]);
+    // a sor, ha a szöveg több sorra törik: a számozás mellett pöttyös vonal fut le a következő számig
+    final row = LayoutBuilder(
+      builder: (context, bc) {
+        final wrapped = _isWrapped(_lines[i], base, bc.maxWidth - _gutterWidth);
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: _gutterWidth,
+              child: Stack(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: Text(
+                      "$num",
+                      textAlign: TextAlign.right,
+                      style: gutterStyle,
+                    ),
+                  ),
+                  if (wrapped)
+                    Positioned.fill(
+                      child: Padding(
+                        padding: EdgeInsets.only(top: _fontSize * _lineHeight),
+                        child: CustomPaint(painter: _DotPainter(cs.onSurfaceVariant)),
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
-        ),
-        Expanded(
-          child: Container(
-            child: isCur && !_mwFocus
-                ? _buildCursorLine(base)
-                : Text(_lines[i], style: base),
-          ),
-        ),
-      ],
+            Expanded(
+              child: divider != null && !(isCur && !_mwFocus)
+                  ? _buildDivider(divider, base, cs)
+                  : isCur && !_mwFocus
+                      ? _buildCursorLine(base)
+                      : Text(_lines[i], style: base),
+            ),
+          ],
+        );
+      },
     );
     return Container(
       key: _keyFor(i),
@@ -1310,6 +1328,46 @@ class VimEditorState extends State<VimEditor> {
         child: row,
       ),
     );
+  }
+
+  // "---" egyedül: elválasztó; "--- szöveg": elválasztó a szöveggel a közepén. Egyéb: null.
+  String? _dividerLabel(String s) {
+    if (!s.startsWith("---")) return null;
+    if (s.length == 3) return "";
+    if (s[3] != " ") return null;
+    return s.substring(3).trim();
+  }
+
+  Widget _buildDivider(String label, TextStyle base, ColorScheme cs) {
+    final rule = Divider(
+      height: _fontSize * _lineHeight,
+      thickness: 1.5,
+      color: cs.outline,
+    );
+    if (label.isEmpty) return rule;
+    return Row(
+      children: [
+        Expanded(child: rule),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Text(
+            label,
+            style: base.copyWith(color: cs.onSurfaceVariant),
+          ),
+        ),
+        Expanded(child: rule),
+      ],
+    );
+  }
+
+  // több sorra törik-e a szöveg az adott szélességben
+  bool _isWrapped(String text, TextStyle base, double width) {
+    if (text.isEmpty || width < 1) return false;
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: base),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: width);
+    return tp.computeLineMetrics().length > 1;
   }
 
   Widget _buildCursorLine(TextStyle base) {
@@ -1528,4 +1586,23 @@ class VimEditorState extends State<VimEditor> {
       ),
     );
   }
+}
+
+// pöttyös függőleges vonal a számozás mellett, a többsoros (tördelt) sorokhoz
+class _DotPainter extends CustomPainter {
+  const _DotPainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    final x = size.width - 6;
+    for (double y = 4; y < size.height; y += 6) {
+      canvas.drawCircle(Offset(x, y), 1.2, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DotPainter old) => old.color != color;
 }
