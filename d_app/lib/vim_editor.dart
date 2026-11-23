@@ -293,8 +293,15 @@ class VimEditorState extends State<VimEditor> {
 
   void _paste(int at) {
     if (_register.isEmpty) return;
+    // a beillesztett blokk a cél helyének szintjéhez igazodik (a relatív szintek megmaradnak)
+    final above = at > 0 ? at - 1 : -1;
+    final target = above < 0
+        ? 0
+        : _lvl[above] + (_sec[above] ? 1 : 0);
+    final delta = target - _regLvl[0];
     for (var i = 0; i < _register.length; i++) {
-      _insertLine(at + i, _register[i], _regSec[i], _regLvl[i]);
+      final lvl = (_regLvl[i] + delta).clamp(0, 1 << 20);
+      _insertLine(at + i, _register[i], _regSec[i], lvl);
     }
     _row = at;
     _col = 0;
@@ -885,32 +892,26 @@ class VimEditorState extends State<VimEditor> {
     }
     _sec[row] = true;
     _lvl[row] = level;
-    // a hatókörén belüli szöveg legalább egy szinttel beljebb kerül
-    var blanks = 0;
-    for (var j = row + 1; j < _lines.length; j++) {
-      if (_sec[j]) {
-        if (_lvl[j] <= level) break;
-      } else if (_lines[j].trim().isEmpty) {
-        blanks++;
-        if (blanks >= 2) break;
-      } else {
-        blanks = 0;
-      }
-      if (_lvl[j] < level + 1) _lvl[j] = level + 1;
-    }
 
     final idx = _mq.lastIndexWhere((e) => e.name == name);
     final base = idx < 0 ? "" : _mq[idx].base;
     _mq.removeWhere((e) => e.name == name);
 
-    // az új szekció alatti sor a szekció szövege: egy szinttel beljebb
+    // A meglévő szöveg a helyén marad. A szekció alá új, egy szinttel beljebb
+    // lévő sor kerül (vagy a meglévő, már beljebb lévő sor), oda megy a kurzor.
+    final below = row + 1;
     if (base.isNotEmpty) {
-      _insertLine(row + 1, base, false, level + 1);
-      _row = row + 1;
+      _insertLine(below, base, false, level + 1);
+      _row = below;
       _col = base.length;
+    } else if (below < _lines.length &&
+        !_sec[below] &&
+        _lvl[below] > level) {
+      _row = below;
+      _col = 0;
     } else {
-      if (row + 1 >= _lines.length) _insertLine(row + 1, "", false, level + 1);
-      _row = row + 1;
+      _insertLine(below, "", false, level + 1);
+      _row = below;
       _col = 0;
     }
     _notify("Szekció: $name");
