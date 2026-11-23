@@ -49,10 +49,10 @@ Platform-mappák: `android`, `ios`, `linux`, `macos`, `web`, `windows`. Függős
 - Mozgás: `h j k l`, nyilak, `0`, `$`, `_`, `w`, `b`, `G`; darabszám elé (`10j`).
 - Szerkesztés: `x`, `dd`, `yy`, `p`, `P`, `o`, `O`, `i`, `a`, `A`, `I`.
 - `v`: vizuális (sor) kijelölés, `j`/`k`, `y`, `d`, `v` vagy `Esc` kilép.
-- Yank és törlés (`yy`, `dd`, vizuálisban `y`/`d`) a belső regiszteren kívül a rendszer vágólapjára is kerül, sorok `\n`-nel elválasztva.
-- `p` / `P`: a belső regiszter (megőrzi a szekció-jelölőt).
-- `Ctrl+V` (normál: a sor alá, insert: a kurzornál, vizuál: a kijelölés helyére): a rendszer vágólapjának beillesztése.
-- `Ctrl+C` vizuálisban: a kijelölés másolása a vágólapra, a vizuálból kilép. Más módban nem fogja meg (a munkaterületé).
+- `yy`, `dd`, vizuálisban `y`/`d`: csak a belső regiszterbe kerül (megőrzi a szekció-jelölőt). `p` / `P`: a belső regiszter.
+- Rendszer vágólap (`cv`): normálban `c` után `v` a vágólap beillesztése a sor alá. Vizuálban `c` a kijelölést másolja a rendszer vágólapra, és értesítést mutat.
+- `Ctrl+C` vizuálisban: ugyanaz, mint a vizuális `c`. `Ctrl+V`: a vágólap beillesztése (normál: a sor alá, insert: a kurzornál, vizuál: a kijelölés helyére). Más módban a Ctrl+C a munkaterületé.
+- Jobb klikk: helyi menü, „Másolás” (csak vizuálisban aktív) és „Beillesztés”.
 - Egér: kattintás a sorra (a kurzor a kattintott karakterre áll), húzás a sorok között vizuális kijelölés (a lenyomás sora a horgony). Kattintás vizuálisban kilép belőle. Húzás a szerkesztő szélén kívülre nem görget.
 - `ms`: a sor szövege lesz a szekció neve. Ha a fölötte lévő sor nem üres, a szekció elé üres sor kerül. A kurzor a szekció alatti sorba ugrik (ha nincs, létrejön). Ha van azonos nevű QTask elem, az alap szövege a szekció alá kerül, a kurzor annak a végére.
 - `mc`: kódblokk (` ``` ` sorok közé).

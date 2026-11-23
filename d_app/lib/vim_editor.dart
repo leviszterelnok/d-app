@@ -191,7 +191,6 @@ class VimEditorState extends State<VimEditor> {
   void _deleteLines(int from, int to) {
     _register = _lines.sublist(from, to + 1);
     _regSec = _sec.sublist(from, to + 1);
-    _toClipboard(_register);
     _removeLines(from, to);
     if (_lines.isEmpty) _insertLine(0, "");
     _row = from;
@@ -201,12 +200,14 @@ class VimEditorState extends State<VimEditor> {
   void _yankLines(int from, int to) {
     _register = _lines.sublist(from, to + 1);
     _regSec = _sec.sublist(from, to + 1);
-    _toClipboard(_register);
   }
 
-  // a yank/törlés szövege a rendszer vágólapjára is kerül (sorok, \n-nel)
-  void _toClipboard(List<String> ls) {
-    Clipboard.setData(ClipboardData(text: ls.join("\n")));
+  // kijelölés másolása a rendszer vágólapjára (sorok, \n-nel), értesítéssel.
+  // Csak vizuálisban hívható. A belső regiszterbe nem megy.
+  void _copySystem() {
+    final text = _lines.sublist(_selFrom, _selTo + 1).join("\n");
+    Clipboard.setData(ClipboardData(text: text));
+    _notify("Kimásolva a rendszer vágólapra");
   }
 
   // vágólap szövege sorokra bontva (a végi sortörés nem számít új sornak)
@@ -354,14 +355,15 @@ class VimEditorState extends State<VimEditor> {
       if (!_loaded || _cmdMode || _mqInput || _mwFocus) return KeyEventResult.ignored;
       final copy = event.logicalKey == LogicalKeyboardKey.keyC;
       if (copy && _mode != _Mode.visual) return KeyEventResult.ignored;
-      setState(() {
-        if (copy) {
-          _yankLines(_selFrom, _selTo);
+      if (copy) {
+        setState(() {
+          _copySystem();
           _exitVisual();
           _clamp();
-        }
-      });
-      if (!copy) _pasteClipboard();
+        });
+      } else {
+        _pasteClipboard();
+      }
       return KeyEventResult.handled;
     }
     // Alt és Ctrl kombinációk a munkaterületé (lapok, ablakok, választó)
@@ -470,6 +472,7 @@ class VimEditorState extends State<VimEditor> {
       if (p == "m" && ch == "s") _makeSection(_row);
       if (p == "m" && ch == "q") _startMq();
       if (p == "m" && ch == "w") _toggleMw();
+      if (p == "c" && ch == "v") _pasteClipboard();
       // SZÍNEK: ideiglenesen kikapcsolva
       // if (p == "c" && ch == "w") _wrap("</c>", "");
       // if (p == "c" && colorKeys.containsKey(ch)) {
@@ -535,10 +538,9 @@ class VimEditorState extends State<VimEditor> {
       case "m":
         _pending = "m"; // ms: szekció, mc: kódblokk, mq: vázlat, mw: vázlatlista
         break;
-      // SZÍNEK: ideiglenesen kikapcsolva
-      // case "c":
-      //   _pending = "c";
-      //   break;
+      case "c": // cv: beillesztés a rendszer vágólapjáról (vizuálban: c a kijelölést másolja)
+        _pending = "c";
+        break;
       case "p":
         _paste(_row + 1);
         break;
@@ -614,6 +616,10 @@ class VimEditorState extends State<VimEditor> {
         _yankLines(_selFrom, _selTo);
         _exitVisual();
         break;
+      case "c": // rendszer vágólapra másol
+        _copySystem();
+        _exitVisual();
+        break;
       case "d":
         _deleteLines(_selFrom, _selTo);
         _exitVisual();
@@ -668,7 +674,39 @@ class VimEditorState extends State<VimEditor> {
         .offset;
   }
 
+  // jobb klikk: helyi menü (Másolás a kijelölésről, Beillesztés a vágólapról)
+  Future<void> _showContextMenu(Offset pos) async {
+    if (!_loaded || _cmdMode || _mqInput || _mwFocus) return;
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
+      items: [
+        PopupMenuItem(
+          value: "copy",
+          enabled: _mode == _Mode.visual,
+          child: const Text("Másolás"),
+        ),
+        const PopupMenuItem(value: "paste", child: Text("Beillesztés")),
+      ],
+    );
+    if (!mounted) return;
+    _focus.requestFocus();
+    if (choice == "copy") {
+      setState(() {
+        _copySystem();
+        _exitVisual();
+        _clamp();
+      });
+    } else if (choice == "paste") {
+      _pasteClipboard();
+    }
+  }
+
   void _onPointerDown(PointerDownEvent e) {
+    if (e.buttons & kSecondaryButton != 0) {
+      _showContextMenu(e.position);
+      return;
+    }
     if (e.buttons & kPrimaryButton == 0) return;
     if (!_loaded || _cmdMode || _mqInput || _mwFocus) return;
     final i = _rowAt(e.position);
