@@ -5,8 +5,9 @@ import "storage_paths.dart";
 
 // A napló egy JSON fájl: a sorok (szöveg, szekció-jelölő, szint) és a QTask.
 // v1 (régi): {"lines": [str], "sec": [bool]} + külön qtask.json.
-// v2 (új): {"v": 2, "lines": [{"t", "s"?, "l"?}], "qtask": [{"name", "base"}]}.
-const int kJournalVersion = 2;
+// v2 (régi): {"v": 2, "lines": [{"t", "s"?, "l"?}], "qtask": [...]}, a szöveg szintje hatókörből jön.
+// v3 (új): {"v": 3, "lines": [{"t", "s"?, "l"?}], "qtask": [...]}, minden sor szintje ki van írva.
+const int kJournalVersion = 3;
 
 class JournalDoc {
   JournalDoc({
@@ -20,9 +21,9 @@ class JournalDoc {
 
   final List<String> lines;
   final List<bool> sec; // szekció-e a sor
-  final List<int> lvl; // szekció szintje (alszekciókhoz)
+  final List<int> lvl; // a sor behúzási szintje (szekciósornál a szekció szintje)
   final List<Map<String, String>> qtask;
-  // régi fájlok nyers tartalma, ha ebből lett átalakítva (backuphoz)
+  // régi (v1/v2) fájlok nyers tartalma, ha ebből lett átalakítva (backuphoz)
   final String? legacyJournal;
   final String? legacyQtask;
 
@@ -42,32 +43,68 @@ String encodeJournal(JournalDoc d) => jsonEncode({
       "qtask": d.qtask,
     });
 
-List<Map<String, String>> _parseQtask(String? raw) {
-  if (raw == null) return [];
-  final items = jsonDecode(raw) as List;
-  return [
-    for (final e in items)
-      {
-        "name": (e as Map)["name"] as String,
-        "base": e["base"] as String,
-      },
-  ];
+// Szekciók hatóköre. Egy nyitott szekció zárul azonos vagy kisebb szintű szekciónál,
+// vagy két üres sornál. Soronként visszaadja a szintet: szekciósornál a saját szintjét,
+// egyébként a legbelső nyitott szekció szintje + 1. Az upto sor előtti nyitott szekciók
+// szintjei az openOut-ba kerülnek.
+List<int> depthsFrom(
+  List<String> lines,
+  List<bool> sec,
+  List<int> lvl, {
+  int? upto,
+  List<int>? openOut,
+}) {
+  final n = upto ?? lines.length;
+  final out = <int>[];
+  final open = openOut ?? <int>[];
+  open.clear();
+  var blanks = 0;
+  for (var i = 0; i < n; i++) {
+    if (sec[i]) {
+      blanks = 0;
+      while (open.isNotEmpty && open.last >= lvl[i]) {
+        open.removeLast();
+      }
+      out.add(lvl[i]);
+      open.add(lvl[i]);
+      continue;
+    }
+    if (lines[i].trim().isEmpty) {
+      blanks++;
+      if (blanks >= 2) open.clear();
+    } else {
+      blanks = 0;
+    }
+    out.add(open.isEmpty ? 0 : open.last + 1);
+  }
+  return out;
 }
 
-// Betöltés: v2 közvetlenül, v1 átalakítva (a régi nyers tartalom megmarad a dokban).
+List<Map<String, String>> _parseQtaskList(List items) => [
+      for (final e in items)
+        {
+          "name": (e as Map)["name"] as String,
+          "base": e["base"] as String,
+        },
+    ];
+
+List<Map<String, String>> _parseQtaskRaw(String? raw) =>
+    raw == null ? [] : _parseQtaskList(jsonDecode(raw) as List);
+
+// Betöltés. A v1 és v2 fájlt átalakítjuk: a régi nyers tartalom a dokban marad (backuphoz).
 JournalDoc decodeJournal(String? journal, String? qtaskRaw) {
-  final qtask = _parseQtask(qtaskRaw);
   if (journal == null) {
     return JournalDoc(
       lines: [""],
       sec: [false],
       lvl: [0],
-      qtask: qtask,
+      qtask: _parseQtaskRaw(qtaskRaw),
       legacyQtask: qtaskRaw,
     );
   }
   final m = jsonDecode(journal) as Map<String, dynamic>;
-  if (m["v"] == kJournalVersion) {
+  final v = m["v"];
+  if (v == kJournalVersion || v == 2) {
     final lines = <String>[];
     final sec = <bool>[];
     final lvl = <int>[];
@@ -78,7 +115,20 @@ JournalDoc decodeJournal(String? journal, String? qtaskRaw) {
       lvl.add((map["l"] as int?) ?? 0);
     }
     if (lines.isEmpty) {
-      return JournalDoc(lines: [""], sec: [false], lvl: [0], qtask: qtask);
+      lines.add("");
+      sec.add(false);
+      lvl.add(0);
+    }
+    final qtask = _parseQtaskList(m["qtask"] as List? ?? []);
+    if (v == 2) {
+      return JournalDoc(
+        lines: lines,
+        sec: sec,
+        lvl: depthsFrom(lines, sec, lvl),
+        qtask: qtask,
+        legacyJournal: journal,
+        legacyQtask: qtaskRaw,
+      );
     }
     return JournalDoc(lines: lines, sec: sec, lvl: lvl, qtask: qtask);
   }
@@ -89,11 +139,12 @@ JournalDoc decodeJournal(String? journal, String? qtaskRaw) {
   if (sec.length != lines.length) {
     sec = List<bool>.generate(lines.length, (_) => false);
   }
+  final zero = List<int>.generate(lines.length, (_) => 0);
   return JournalDoc(
     lines: lines,
     sec: sec,
-    lvl: List<int>.generate(lines.length, (_) => 0),
-    qtask: qtask,
+    lvl: depthsFrom(lines, sec, zero),
+    qtask: _parseQtaskRaw(qtaskRaw),
     legacyJournal: journal,
     legacyQtask: qtaskRaw,
   );
@@ -108,9 +159,9 @@ Future<void> backupLegacy(
 ) async {
   final stamp = DateTime.now().millisecondsSinceEpoch;
   if (journal != null) {
-    await drive.write("$kJournalBackupDir/napló-v1-$stamp.json", journal);
+    await drive.write("$kJournalBackupDir/napló-régi-$stamp.json", journal);
   }
   if (qtask != null) {
-    await drive.write("$kJournalBackupDir/qtask-v1-$stamp.json", qtask);
+    await drive.write("$kJournalBackupDir/qtask-régi-$stamp.json", qtask);
   }
 }

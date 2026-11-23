@@ -170,12 +170,25 @@ class VimEditorState extends State<VimEditor> {
   void _newline() {
     final s = _lines[_row];
     _lines[_row] = s.substring(0, _col);
-    _insertLine(_row + 1, s.substring(_col));
+    _insertLine(
+      _row + 1,
+      s.substring(_col),
+      false,
+      _sec[_row] ? _lvl[_row] + 1 : _lvl[_row],
+    );
     _row++;
     _col = 0;
   }
 
+  // üres, behúzott sorban egy szinttel vissza (nem törli a sort)
+  bool _outdentEmpty() {
+    if (_lines[_row].isNotEmpty || _sec[_row] || _lvl[_row] == 0) return false;
+    _lvl[_row]--;
+    return true;
+  }
+
   void _backspace() {
+    if (_outdentEmpty()) return;
     if (_col > 0) {
       final s = _lines[_row];
       _lines[_row] = s.substring(0, _col - 1) + s.substring(_col);
@@ -323,43 +336,13 @@ class VimEditorState extends State<VimEditor> {
   // üres sorból nem lehet szekció: ha a sor kiürül, a jelölés megszűnik
   void _syncSections() {
     for (var i = 0; i < _lines.length; i++) {
-      if (_lines[i].isEmpty) {
-        _sec[i] = false;
-        _lvl[i] = 0;
-      }
+      if (_lines[i].isEmpty) _sec[i] = false;
     }
   }
 
-  // Szekciók hatóköre: egy nyitott szekció zárul egy azonos vagy kisebb szintű
-  // szekciónál, vagy két üres sornál. Soronként visszaadja a behúzási szintet:
-  // szekciósornál a saját szintjét, egyébként a legbelső nyitott szekció szintje + 1.
-  // Az openOut (ha van) a nyitott szekciók szintjeit kapja a upto sor előtt.
-  List<int> _indentLevels({int? upto, List<int>? openOut}) {
-    final n = upto ?? _lines.length;
-    final out = <int>[];
-    final open = openOut ?? <int>[];
-    open.clear();
-    var blanks = 0;
-    for (var i = 0; i < n; i++) {
-      if (_sec[i]) {
-        blanks = 0;
-        while (open.isNotEmpty && open.last >= _lvl[i]) {
-          open.removeLast();
-        }
-        out.add(_lvl[i]);
-        open.add(_lvl[i]);
-        continue;
-      }
-      if (_lines[i].trim().isEmpty) {
-        blanks++;
-        if (blanks >= 2) open.clear();
-      } else {
-        blanks = 0;
-      }
-      out.add(open.isEmpty ? 0 : open.last + 1);
-    }
-    return out;
-  }
+  // Szekciók hatóköre (lásd journal_store.depthsFrom): nyitott szekció szintjei az upto előtt.
+  List<int> _indentLevels({int? upto, List<int>? openOut}) =>
+      depthsFrom(_lines, _sec, _lvl, upto: upto, openOut: openOut);
 
   // ---- szó mozgás (csak soron belül) ----
 
@@ -450,9 +433,11 @@ class VimEditorState extends State<VimEditor> {
       _enterNormal();
     } else if (key == LogicalKeyboardKey.backspace) {
       _backspace();
+    } else if (key == LogicalKeyboardKey.delete) {
+      _outdentEmpty();
     } else if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
-      _newline();
+      if (!_outdentEmpty()) _newline();
     } else if (key == LogicalKeyboardKey.arrowLeft) {
       _col--;
     } else if (key == LogicalKeyboardKey.arrowRight) {
@@ -609,13 +594,13 @@ class VimEditorState extends State<VimEditor> {
         _enterInsert(0);
         break;
       case "o":
-        _insertLine(_row + 1, "");
+        _insertLine(_row + 1, "", false, _sec[_row] ? _lvl[_row] + 1 : _lvl[_row]);
         _row++;
         _col = 0;
         _enterInsert();
         break;
       case "O":
-        _insertLine(_row, "");
+        _insertLine(_row, "", false, _lvl[_row]);
         _col = 0;
         _enterInsert();
         break;
@@ -703,7 +688,7 @@ class VimEditorState extends State<VimEditor> {
 
   FontWeight _weightOf(int i) {
     if (!_sec[i]) return FontWeight.w400;
-    return _lvl[i] == 0 ? FontWeight.w700 : FontWeight.w500;
+    return _lvl[i] == 0 ? FontWeight.w800 : FontWeight.w700;
   }
 
   // a képernyőpont alatti karakter oszlopa a sorban (a sor szövegét a sor kirajzolásához mérjük)
@@ -888,12 +873,25 @@ class VimEditorState extends State<VimEditor> {
     _indentLevels(upto: row, openOut: open);
     final level = open.isEmpty ? 0 : open.last + 1;
     // ha a fölötte lévő sor nem üres, a szekció elé üres sor kerül
-    if (blankAbove && row > 0 && _lines[row - 1].trim().isNotEmpty) {
+    if (blankAbove && level == 0 && row > 0 && _lines[row - 1].trim().isNotEmpty) {
       _insertLine(row, "");
       row++;
     }
     _sec[row] = true;
     _lvl[row] = level;
+    // a hatókörén belüli szöveg legalább egy szinttel beljebb kerül
+    var blanks = 0;
+    for (var j = row + 1; j < _lines.length; j++) {
+      if (_sec[j]) {
+        if (_lvl[j] <= level) break;
+      } else if (_lines[j].trim().isEmpty) {
+        blanks++;
+        if (blanks >= 2) break;
+      } else {
+        blanks = 0;
+      }
+      if (_lvl[j] < level + 1) _lvl[j] = level + 1;
+    }
 
     final idx = _mq.lastIndexWhere((e) => e.name == name);
     final base = idx < 0 ? "" : _mq[idx].base;
@@ -1266,7 +1264,7 @@ class VimEditorState extends State<VimEditor> {
       );
     }
     final cs = Theme.of(context).colorScheme;
-    final indents = _indentLevels();
+    final indents = _lvl;
     return Focus(
       focusNode: _focus,
       onKeyEvent: _onKey,
