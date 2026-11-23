@@ -170,25 +170,12 @@ class VimEditorState extends State<VimEditor> {
   void _newline() {
     final s = _lines[_row];
     _lines[_row] = s.substring(0, _col);
-    _insertLine(
-      _row + 1,
-      s.substring(_col),
-      false,
-      _sec[_row] ? _lvl[_row] + 1 : _lvl[_row],
-    );
+    _insertLine(_row + 1, s.substring(_col));
     _row++;
     _col = 0;
   }
 
-  // üres, behúzott sorban egy szinttel vissza (nem törli a sort)
-  bool _outdentEmpty() {
-    if (_lines[_row].isNotEmpty || _sec[_row] || _lvl[_row] == 0) return false;
-    _lvl[_row]--;
-    return true;
-  }
-
   void _backspace() {
-    if (_outdentEmpty()) return;
     if (_col > 0) {
       final s = _lines[_row];
       _lines[_row] = s.substring(0, _col - 1) + s.substring(_col);
@@ -285,6 +272,7 @@ class VimEditorState extends State<VimEditor> {
       }
       _clamp();
       _syncSections();
+      _relevel();
     });
     _ensureVisible();
     _scheduleSave();
@@ -300,7 +288,8 @@ class VimEditorState extends State<VimEditor> {
         : _lvl[above] + (_sec[above] ? 1 : 0);
     final delta = target - _regLvl[0];
     for (var i = 0; i < _register.length; i++) {
-      final lvl = (_regLvl[i] + delta).clamp(0, 1 << 20);
+      final raw = _regLvl[i] + delta;
+      final lvl = raw < 0 ? 0 : raw;
       _insertLine(at + i, _register[i], _regSec[i], lvl);
     }
     _row = at;
@@ -347,13 +336,21 @@ class VimEditorState extends State<VimEditor> {
     }
   }
 
-  // Új szekció szintje a sor helyén: szekciófán belül a legbelső nyitott szekció alá (alszekció),
-  // kívül felső szint.
+  // Új szekció szintje a sor helyén: a szekció alá (legbelső nyitott + 1); kívül felső szint.
   int _scopeLevel(int row) {
     final open = <int>[];
     _indentLevels(upto: row, openOut: open);
     return open.isEmpty ? 0 : open.last + 1;
   }
+
+  // ms szintje: a fölötte lévő sor fejléc → testvér (ugyanaz a szint), egyébként a szekció alá.
+  int _msLevel(int row) {
+    if (row > 0 && _sec[row - 1]) return _lvl[row - 1];
+    return _scopeLevel(row);
+  }
+
+  // A megjelenítési szintek újraszámolása a szerkezetből (fejléc szintje marad).
+  void _relevel() => _lvl = depthsFrom(_lines, _sec, _lvl);
 
   // Szekciók hatóköre (lásd journal_store.depthsFrom): nyitott szekció szintjei az upto előtt.
   List<int> _indentLevels({int? upto, List<int>? openOut}) =>
@@ -431,6 +428,7 @@ class VimEditorState extends State<VimEditor> {
       }
       _clamp();
       _syncSections();
+      _relevel();
     });
     _ensureVisible();
     _scheduleSave();
@@ -448,11 +446,9 @@ class VimEditorState extends State<VimEditor> {
       _enterNormal();
     } else if (key == LogicalKeyboardKey.backspace) {
       _backspace();
-    } else if (key == LogicalKeyboardKey.delete) {
-      _outdentEmpty();
     } else if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
-      if (!_outdentEmpty()) _newline();
+      _newline();
     } else if (key == LogicalKeyboardKey.arrowLeft) {
       _col--;
     } else if (key == LogicalKeyboardKey.arrowRight) {
@@ -514,7 +510,7 @@ class VimEditorState extends State<VimEditor> {
       _pending = "";
       if (p == "d" && ch == "d") _deleteLines(_row, last);
       if (p == "y" && ch == "y") _yankLines(_row, last);
-      if (p == "m" && ch == "s") _makeSection(_row, level: _scopeLevel(_row));
+      if (p == "m" && ch == "s") _makeSection(_row, level: _msLevel(_row));
       if (p == "m" && ch == "q") _startMq();
       if (p == "m" && ch == "w") _toggleMw();
       if (p == "c" && ch == "v") _pasteClipboard();
@@ -609,13 +605,13 @@ class VimEditorState extends State<VimEditor> {
         _enterInsert(0);
         break;
       case "o":
-        _insertLine(_row + 1, "", false, _sec[_row] ? _lvl[_row] + 1 : _lvl[_row]);
+        _insertLine(_row + 1, "");
         _row++;
         _col = 0;
         _enterInsert();
         break;
       case "O":
-        _insertLine(_row, "", false, _lvl[_row]);
+        _insertLine(_row, "");
         _col = 0;
         _enterInsert();
         break;

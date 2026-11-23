@@ -100,7 +100,8 @@ class _MobileEditorState extends State<MobileEditor>
   Timer? _saveTimer;
   Future<bool> _saveChain = Future.value(true);
   String _savedJournal = "";
-  List<int> _lvlM = [0]; // szekció szintek a betöltött fájlból (alszekciók)
+  List<int> _lvlM = [0]; // szintek (fejlécnél a szekció szintje)
+  List<String> _lvlLines = [""]; // az a sorlista, amihez a _lvlM tartozik
   String? _legacyJournal;
   String? _legacyQtask;
   bool _legacyPending = false;
@@ -159,10 +160,10 @@ class _MobileEditorState extends State<MobileEditor>
       for (var i = 0; i < lines.length; i++)
         i < _cur.sec.length && _cur.sec[i],
     ];
-    // a szintek csak akkor maradnak meg, ha a sorok száma nem változott
-    final lvl = lines.length == _lvlM.length
-        ? _lvlM
-        : List<int>.filled(lines.length, 0);
+    // a szintek a sorok egyezése szerint vándorolnak a szövegváltozásnál
+    final lvl = alignLevels(_lvlLines, _lvlM, lines);
+    _lvlLines = lines;
+    _lvlM = lvl;
     return encodeJournal(JournalDoc(
       lines: lines,
       sec: sec,
@@ -184,6 +185,7 @@ class _MobileEditorState extends State<MobileEditor>
       _ctrl.sec = doc.sec;
       _ctrl.value = TextEditingValue(text: text);
       _lvlM = doc.lvl;
+      _lvlLines = doc.lines;
       _mq
         ..clear()
         ..addAll([for (final e in doc.qtask) _MqItem(e["name"]!, e["base"]!)]);
