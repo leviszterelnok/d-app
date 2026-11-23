@@ -59,7 +59,7 @@ class VimEditorState extends State<VimEditor> {
   static const double _fontSize = 16;
   static const double _lineHeight = 1.5;
   static const double _gutterWidth = 48;
-  static const double _indentStep = 24; // egy szekció-szint behúzása
+  static const double _indentStep = 12; // egy szekció-szint behúzása
 
   late final FocusNode _focus = widget.focus ?? FocusNode();
   final List<GlobalKey> _rowKeys = []; // soronkénti kulcs, görgetéshez
@@ -695,21 +695,31 @@ class VimEditorState extends State<VimEditor> {
     return null;
   }
 
+  // szekciók: a felső szint nagy és vastag, az alszekciók kisebbek és vékonyabbak
+  double _sizeOf(int i) {
+    if (!_sec[i]) return _fontSize;
+    return _lvl[i] == 0 ? _fontSize * 1.5 : _fontSize * 1.2;
+  }
+
+  FontWeight _weightOf(int i) {
+    if (!_sec[i]) return FontWeight.w400;
+    return _lvl[i] == 0 ? FontWeight.w700 : FontWeight.w500;
+  }
+
   // a képernyőpont alatti karakter oszlopa a sorban (a sor szövegét a sor kirajzolásához mérjük)
   int _colAt(int i, Offset global) {
     final rb = _keyFor(i).currentContext!.findRenderObject()! as RenderBox;
     final origin = rb.localToGlobal(Offset.zero);
     final x = global.dx - origin.dx - _gutterWidth;
     final y = global.dy - origin.dy;
-    final sec = _sec[i];
     final textW = rb.size.width - _gutterWidth;
     final tp = TextPainter(
       text: TextSpan(
         text: _lines[i],
         style: GoogleFonts.inter(
-          fontSize: sec ? _fontSize * 1.5 : _fontSize,
+          fontSize: _sizeOf(i),
           height: _lineHeight,
-          fontWeight: sec ? FontWeight.w700 : FontWeight.w400,
+          fontWeight: _weightOf(i),
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -1313,8 +1323,8 @@ class VimEditorState extends State<VimEditor> {
   Widget _buildRow(int i, ColorScheme cs, int depth) {
     final isCur = i == _row;
     final isSec = _sec[i];
-    final size = isSec ? _fontSize * 1.5 : _fontSize;
-    final weight = isSec ? FontWeight.w700 : FontWeight.w400;
+    final size = _sizeOf(i);
+    final weight = _weightOf(i);
     final base = GoogleFonts.inter(
       fontSize: size,
       height: _lineHeight,
