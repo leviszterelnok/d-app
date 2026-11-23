@@ -895,12 +895,13 @@ class VimEditorState extends State<VimEditor> {
     final base = idx < 0 ? "" : _mq[idx].base;
     _mq.removeWhere((e) => e.name == name);
 
+    // az új szekció alatti sor a szekció szövege: egy szinttel beljebb
     if (base.isNotEmpty) {
-      _insertLine(row + 1, base);
+      _insertLine(row + 1, base, false, level + 1);
       _row = row + 1;
       _col = base.length;
     } else {
-      if (row + 1 >= _lines.length) _insertLine(row + 1, "");
+      if (row + 1 >= _lines.length) _insertLine(row + 1, "", false, level + 1);
       _row = row + 1;
       _col = 0;
     }
