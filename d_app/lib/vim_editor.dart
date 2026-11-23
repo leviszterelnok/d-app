@@ -1306,8 +1306,8 @@ class VimEditorState extends State<VimEditor> {
             ),
           ],
         );
-        if (!wrapped) return content;
-        // tördelt sor: pöttyös vonal a számozás mellett a sor aljáig
+        if (!wrapped && !isSec) return content;
+        // tördelt sor és szekció: pöttyös vonal a számozás alatt, középen, a sor aljáig
         return Stack(
           children: [
             content,
@@ -1316,7 +1316,12 @@ class VimEditorState extends State<VimEditor> {
               top: _fontSize * _lineHeight,
               bottom: 0,
               width: _gutterWidth,
-              child: CustomPaint(painter: _DotPainter(cs.onSurfaceVariant)),
+              child: CustomPaint(
+                painter: _DotPainter(
+                  cs.onSurfaceVariant,
+                  x: _gutterWidth - 16, // a számozás (jobbra igazított) közepe
+                ),
+              ),
             ),
           ],
         );
@@ -1593,19 +1598,20 @@ class VimEditorState extends State<VimEditor> {
 
 // pöttyös függőleges vonal a számozás mellett, a többsoros (tördelt) sorokhoz
 class _DotPainter extends CustomPainter {
-  const _DotPainter(this.color);
+  const _DotPainter(this.color, {required this.x});
 
   final Color color;
+  final double x; // a pöttyök vízszintes helye a számozás-oszlopban
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..color = color;
-    final x = size.width - 6;
-    for (double y = 4; y < size.height; y += 6) {
+    for (double y = 6; y < size.height; y += 10) {
       canvas.drawCircle(Offset(x, y), 1.2, paint);
     }
   }
 
   @override
-  bool shouldRepaint(covariant _DotPainter old) => old.color != color;
+  bool shouldRepaint(covariant _DotPainter old) =>
+      old.color != color || old.x != x;
 }
