@@ -1283,29 +1283,18 @@ class VimEditorState extends State<VimEditor> {
     final row = LayoutBuilder(
       builder: (context, bc) {
         final wrapped = _isWrapped(_lines[i], base, bc.maxWidth - _gutterWidth);
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        final content = Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
               width: _gutterWidth,
-              child: Stack(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.only(right: 12),
-                    child: Text(
-                      "$num",
-                      textAlign: TextAlign.right,
-                      style: gutterStyle,
-                    ),
-                  ),
-                  if (wrapped)
-                    Positioned.fill(
-                      child: Padding(
-                        padding: EdgeInsets.only(top: _fontSize * _lineHeight),
-                        child: CustomPaint(painter: _DotPainter(cs.onSurfaceVariant)),
-                      ),
-                    ),
-                ],
+              child: Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: Text(
+                  "$num",
+                  textAlign: TextAlign.right,
+                  style: gutterStyle,
+                ),
               ),
             ),
             Expanded(
@@ -1314,6 +1303,20 @@ class VimEditorState extends State<VimEditor> {
                   : isCur && !_mwFocus
                       ? _buildCursorLine(base)
                       : Text(_lines[i], style: base),
+            ),
+          ],
+        );
+        if (!wrapped) return content;
+        // tördelt sor: pöttyös vonal a számozás mellett a sor aljáig
+        return Stack(
+          children: [
+            content,
+            Positioned(
+              left: 0,
+              top: _fontSize * _lineHeight,
+              bottom: 0,
+              width: _gutterWidth,
+              child: CustomPaint(painter: _DotPainter(cs.onSurfaceVariant)),
             ),
           ],
         );
