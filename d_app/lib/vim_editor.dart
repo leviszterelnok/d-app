@@ -2,6 +2,7 @@ import "dart:async";
 import "dart:convert";
 import "dart:io";
 
+import "package:flutter/gestures.dart";
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:google_fonts/google_fonts.dart";
@@ -74,6 +75,8 @@ class VimEditorState extends State<VimEditor> {
   int? _anchor; // vizuális módban a kijelölés kezdősora
   List<String> _register = [];
   List<bool> _regSec = [];
+  int? _pressRow; // egérrel lenyomott sor (húzáshoz), null ha nincs lenyomva
+  bool _pressDrag = false; // volt-e húzás a lenyomás óta
 
   // mq / mw / értesítések
   final List<_MqItem> _mq = []; // a legrégebbi van elöl
@@ -188,6 +191,7 @@ class VimEditorState extends State<VimEditor> {
   void _deleteLines(int from, int to) {
     _register = _lines.sublist(from, to + 1);
     _regSec = _sec.sublist(from, to + 1);
+    _toClipboard(_register);
     _removeLines(from, to);
     if (_lines.isEmpty) _insertLine(0, "");
     _row = from;
@@ -197,6 +201,71 @@ class VimEditorState extends State<VimEditor> {
   void _yankLines(int from, int to) {
     _register = _lines.sublist(from, to + 1);
     _regSec = _sec.sublist(from, to + 1);
+    _toClipboard(_register);
+  }
+
+  // a yank/törlés szövege a rendszer vágólapjára is kerül (sorok, \n-nel)
+  void _toClipboard(List<String> ls) {
+    Clipboard.setData(ClipboardData(text: ls.join("\n")));
+  }
+
+  // vágólap szövege sorokra bontva (a végi sortörés nem számít új sornak)
+  List<String> _clipLines(String t) {
+    var s = t.replaceAll("\r\n", "\n");
+    if (s.endsWith("\n")) s = s.substring(0, s.length - 1);
+    return s.split("\n");
+  }
+
+  // sorok beszúrása az `at` helyre, a kurzor az első beszúrt sorra kerül
+  void _pasteLines(List<String> ls, int at) {
+    for (var i = 0; i < ls.length; i++) {
+      _insertLine(at + i, ls[i]);
+    }
+    _row = at;
+    _col = 0;
+  }
+
+  // INSERT módban: a kurzornál szúrja be; több sornál a kurzor utáni rész az utolsó sorhoz kerül
+  void _insertClipText(List<String> ls) {
+    if (ls.length == 1) {
+      _insertText(ls.first);
+      return;
+    }
+    final s = _lines[_row];
+    final head = s.substring(0, _col);
+    final tail = s.substring(_col);
+    _lines[_row] = head + ls.first;
+    for (var i = 1; i < ls.length; i++) {
+      final last = i == ls.length - 1;
+      _insertLine(_row + i, last ? ls[i] + tail : ls[i]);
+    }
+    _row += ls.length - 1;
+    _col = ls.last.length;
+  }
+
+  // Ctrl+V: a vágólap beillesztése. INSERT: a kurzornál; VISUAL: a kijelölés helyére;
+  // NORMAL: a sor alá. Az aszinkron olvasás után alkalmazza a változást.
+  Future<void> _pasteClipboard() async {
+    final t = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    if (t == null || t.isEmpty || !mounted || !_loaded) return;
+    setState(() {
+      final ls = _clipLines(t);
+      if (_mode == _Mode.insert) {
+        _insertClipText(ls);
+      } else if (_mode == _Mode.visual) {
+        final from = _selFrom;
+        _removeLines(_selFrom, _selTo);
+        _exitVisual();
+        _pasteLines(ls, from);
+      } else {
+        _pasteLines(ls, _row + 1);
+      }
+      _clamp();
+      _syncSections();
+    });
+    _ensureVisible();
+    _scheduleSave();
+    widget.onChanged?.call();
   }
 
   void _paste(int at) {
@@ -278,10 +347,25 @@ class VimEditorState extends State<VimEditor> {
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
-    // Alt és Ctrl kombinációk a munkaterületé (lapok, ablakok, választó)
     final hk = HardwareKeyboard.instance;
-    if (hk.isAltPressed || hk.isControlPressed) return KeyEventResult.ignored;
     if (widget.passKeys?.call() ?? false) return KeyEventResult.ignored;
+    // Ctrl+C / Ctrl+V: a szerkesztő vágólapja. Visualban a Ctrl+C másol, a többi Ctrl-kombináció a munkaterületé.
+    if (hk.isControlPressed && !hk.isAltPressed && _isClipboardKey(event)) {
+      if (!_loaded || _cmdMode || _mqInput || _mwFocus) return KeyEventResult.ignored;
+      final copy = event.logicalKey == LogicalKeyboardKey.keyC;
+      if (copy && _mode != _Mode.visual) return KeyEventResult.ignored;
+      setState(() {
+        if (copy) {
+          _yankLines(_selFrom, _selTo);
+          _exitVisual();
+          _clamp();
+        }
+      });
+      if (!copy) _pasteClipboard();
+      return KeyEventResult.handled;
+    }
+    // Alt és Ctrl kombinációk a munkaterületé (lapok, ablakok, választó)
+    if (hk.isAltPressed || hk.isControlPressed) return KeyEventResult.ignored;
     if (!_loaded) return KeyEventResult.handled; // betöltés előtt nem írunk
     setState(() {
       if (_cmdMode) {
@@ -308,6 +392,10 @@ class VimEditorState extends State<VimEditor> {
     widget.onChanged?.call();
     return KeyEventResult.handled;
   }
+
+  bool _isClipboardKey(KeyEvent event) =>
+      event.logicalKey == LogicalKeyboardKey.keyC ||
+      event.logicalKey == LogicalKeyboardKey.keyV;
 
   void _handleInsert(KeyEvent event) {
     final key = event.logicalKey;
@@ -541,6 +629,82 @@ class VimEditorState extends State<VimEditor> {
       _rowKeys.add(GlobalKey());
     }
     return _rowKeys[i];
+  }
+
+  // ---- egér: kattintás a sorra, húzás = vizuális (sor) kijelölés ----
+
+  // a képernyőpont alatti sor indexe, null ha egyik sor alatt sincs
+  int? _rowAt(Offset global) {
+    for (var i = 0; i < _lines.length; i++) {
+      final rb = _keyFor(i).currentContext?.findRenderObject();
+      if (rb is! RenderBox || !rb.hasSize) continue;
+      final top = rb.localToGlobal(Offset.zero).dy;
+      if (global.dy >= top && global.dy < top + rb.size.height) return i;
+    }
+    return null;
+  }
+
+  // a képernyőpont alatti karakter oszlopa a sorban (a sor szövegét a sor kirajzolásához mérjük)
+  int _colAt(int i, Offset global) {
+    final rb = _keyFor(i).currentContext!.findRenderObject()! as RenderBox;
+    final origin = rb.localToGlobal(Offset.zero);
+    final x = global.dx - origin.dx - _gutterWidth;
+    final y = global.dy - origin.dy;
+    final sec = _sec[i];
+    final textW = rb.size.width - _gutterWidth;
+    final tp = TextPainter(
+      text: TextSpan(
+        text: _lines[i],
+        style: GoogleFonts.inter(
+          fontSize: sec ? _fontSize * 1.5 : _fontSize,
+          height: _lineHeight,
+          fontWeight: sec ? FontWeight.w700 : FontWeight.w400,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: textW < 1 ? 1.0 : textW);
+    return tp
+        .getPositionForOffset(Offset(x < 0 ? 0.0 : x, y < 0 ? 0.0 : y))
+        .offset;
+  }
+
+  void _onPointerDown(PointerDownEvent e) {
+    if (e.buttons & kPrimaryButton == 0) return;
+    if (!_loaded || _cmdMode || _mqInput || _mwFocus) return;
+    final i = _rowAt(e.position);
+    if (i == null) return;
+    _focus.requestFocus();
+    setState(() {
+      _pressRow = i;
+      _pressDrag = false;
+      if (_mode == _Mode.visual) _exitVisual();
+      _row = i;
+      _col = _colAt(i, e.position);
+      _clamp();
+    });
+  }
+
+  void _onPointerMove(PointerMoveEvent e) {
+    if (_pressRow == null || e.buttons & kPrimaryButton == 0) return;
+    final i = _rowAt(e.position);
+    if (i == null) return;
+    // ugyanabba a sorba húzva nincs kijelölés
+    if (!_pressDrag && i == _pressRow) return;
+    setState(() {
+      _pressDrag = true;
+      if (_mode != _Mode.visual) {
+        _mode = _Mode.visual;
+        _anchor = _pressRow;
+      }
+      _row = i;
+      _clamp();
+    });
+    _ensureVisible();
+  }
+
+  void _endPress() {
+    _pressRow = null;
+    _pressDrag = false;
   }
 
   // scrolloff = 5: a kurzortól 5 sorral fölfelé és lefelé is látszania kell a sornak
@@ -1015,13 +1179,19 @@ class VimEditorState extends State<VimEditor> {
               children: [
                 Expanded(
                   // a szerkesztő teljes szélességű marad, az mw panel fölötte lebeg
-                  child: ListView(
-                    key: _viewKey,
-                    controller: _scroll,
-                    children: [
-                      for (var i = 0; i < _lines.length; i++)
-                        _buildRow(i, cs),
-                    ],
+                  child: Listener(
+                    onPointerDown: _onPointerDown,
+                    onPointerMove: _onPointerMove,
+                    onPointerUp: (_) => _endPress(),
+                    onPointerCancel: (_) => _endPress(),
+                    child: ListView(
+                      key: _viewKey,
+                      controller: _scroll,
+                      children: [
+                        for (var i = 0; i < _lines.length; i++)
+                          _buildRow(i, cs),
+                      ],
+                    ),
                   ),
                 ),
               ],
