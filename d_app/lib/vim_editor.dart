@@ -865,13 +865,10 @@ class VimEditorState extends State<VimEditor> {
   // A sor szövege lesz a szekció neve. Ha van ugyanilyen nevű mq elem, az
   // törlődik, és az alap szövege a sor alá kerül. A kurzor egy sorral lejjebb
   // ugrik (az alap szöveg végére, ha volt); ha nincs sor alatta, újat nyit.
-  void _makeSection(int row, {bool blankAbove = true}) {
+  // level: a szekció szintje (alap: normál, felső szint; alszekcióhoz a mw s)
+  void _makeSection(int row, {bool blankAbove = true, int level = 0}) {
     final name = _lines[row].trim();
     if (name.isEmpty) return;
-    // szint: a legbelső nyitott szekció alszekciója lesz (különben felső szint)
-    final open = <int>[];
-    _indentLevels(upto: row, openOut: open);
-    final level = open.isEmpty ? 0 : open.last + 1;
     // ha a fölötte lévő sor nem üres, a szekció elé üres sor kerül
     if (blankAbove && level == 0 && row > 0 && _lines[row - 1].trim().isNotEmpty) {
       _insertLine(row, "");
@@ -1002,10 +999,14 @@ class VimEditorState extends State<VimEditor> {
   }
 
   // Enter: az elem szekcióként a kurzor sora elé kerül, mintha ms-sel írnád be
-  void _mwInsert() {
+  void _mwInsert({bool sub = false}) {
     if (_mq.isEmpty) return;
     _mwSel = _mwSel.clamp(0, _mq.length - 1);
     final name = _mwList[_mwSel].name;
+    // alszekció: a kurzor szekciójának (legbelső nyitott) alá kerül
+    final open = <int>[];
+    _indentLevels(upto: _row, openOut: open);
+    final level = sub && open.isNotEmpty ? open.last + 1 : 0;
     _mwFocus = false;
     // üres kurzorsorba kerül a szekció, nem üresbe új sor a kurzor fölé
     if (_lines[_row].trim().isEmpty) {
@@ -1013,7 +1014,7 @@ class VimEditorState extends State<VimEditor> {
     } else {
       _insertLine(_row, name);
     }
-    _makeSection(_row);
+    _makeSection(_row, level: level);
     _mwSel = _mq.isEmpty ? 0 : _mwSel.clamp(0, _mq.length - 1);
   }
 
@@ -1062,7 +1063,7 @@ class VimEditorState extends State<VimEditor> {
         _mwDelete();
         break;
       case "s":
-        _mwInsert();
+        _mwInsert(sub: true);
         break;
       case "m":
         _pending = "m";
