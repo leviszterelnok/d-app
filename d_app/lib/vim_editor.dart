@@ -840,7 +840,7 @@ class VimEditorState extends State<VimEditor> {
 
   // scrolloff: a kurzortól 5 sornak látszania kell felül és alul is (ahol van sor).
   // A nézet csak akkor mozog, ha a határsor kilógna; a kurzor mozgása iránya nem számít.
-  void _scrollToMargin() {
+  void _scrollToMargin([int depth = 0]) {
     const margin = 5;
     if (!_scroll.hasClients) return;
     final view = _viewKey.currentContext?.findRenderObject();
@@ -849,27 +849,62 @@ class VimEditorState extends State<VimEditor> {
     final viewBottom = viewTop + view.size.height;
 
     RenderBox? boxAt(int i) {
+      if (i < 0 || i >= _lines.length) return null;
       final rb = _keyFor(i).currentContext?.findRenderObject();
       return rb is RenderBox && rb.hasSize ? rb : null;
     }
 
-    var delta = 0.0;
-    final upper = boxAt((_row - margin).clamp(0, _lines.length - 1));
-    if (upper != null) {
-      final y = upper.localToGlobal(Offset.zero).dy;
-      if (y < viewTop) delta = y - viewTop;
-    }
-    if (delta == 0) {
-      final lower = boxAt((_row + margin).clamp(0, _lines.length - 1));
-      if (lower != null) {
-        final yb = lower.localToGlobal(Offset.zero).dy + lower.size.height;
-        if (yb > viewBottom) delta = yb - viewBottom;
+    // A távoli sorok nincsenek felépítve (nincs méretük), ezért a közeli, felépített
+    // sorokból becsüljük a helyüket: egy ismert sor felső pontja és az átlagos magasság.
+    double sum = 0;
+    var cnt = 0;
+    int? refRow;
+    double refTop = 0;
+    for (var d = 0; d < _lines.length && (refRow == null || cnt < 20); d++) {
+      if (d > 400) break;
+      for (final i in [_row - d, _row + d]) {
+        final rb = boxAt(i);
+        if (rb == null) continue;
+        sum += rb.size.height;
+        cnt++;
+        refRow ??= i;
+        if (i == refRow) refTop = rb.localToGlobal(Offset.zero).dy;
       }
     }
+    if (refRow == null || cnt == 0) return;
+    final avg = sum / cnt;
+
+    double topOf(int i) {
+      final rb = boxAt(i);
+      if (rb != null) return rb.localToGlobal(Offset.zero).dy;
+      return refTop + (i - refRow!) * avg;
+    }
+
+    double bottomOf(int i) {
+      final rb = boxAt(i);
+      return topOf(i) + (rb?.size.height ?? avg);
+    }
+
+    var delta = 0.0;
+    final upper = (_row - margin).clamp(0, _lines.length - 1);
+    final y = topOf(upper);
+    if (y < viewTop) delta = y - viewTop;
+    if (delta == 0) {
+      final lower = (_row + margin).clamp(0, _lines.length - 1);
+      final yb = bottomOf(lower);
+      if (yb > viewBottom) delta = yb - viewBottom;
+    }
     if (delta == 0) return;
+
     final pos = _scroll.position;
     final target = (pos.pixels + delta).clamp(pos.minScrollExtent, pos.maxScrollExtent);
     if (target != pos.pixels) _scroll.jumpTo(target);
+    // a becslés pontatlan lehet: a következő képkockában, a felépült sorok alapján, újra ellenőrizzük
+    if (depth < 4) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scrollToMargin(depth + 1);
+      });
+    }
   }
 
   // ---- szekció létrehozása (ms, vagy mw Enter) ----
