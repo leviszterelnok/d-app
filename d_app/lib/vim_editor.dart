@@ -153,6 +153,19 @@ class VimEditorState extends State<VimEditor> {
     if (col != null) _col = col;
   }
 
+  // s a szekció-fejlécen: insert módba a szekció tartalmának első sorába.
+  // Ha a tartalom üres, a fejléc alá egy új, egy szinttel beljebbi sor kerül.
+  void _enterSectionBody() {
+    final lvl = _lvl[_row];
+    final next = _row + 1;
+    if (next >= _lines.length || _lvl[next] <= lvl) {
+      _insertLine(next, "", false, lvl + 1);
+    }
+    _row = next;
+    _col = 0;
+    _enterInsert();
+  }
+
   void _enterNormal() {
     _mode = _Mode.normal;
     _pending = "";
@@ -666,6 +679,9 @@ class VimEditorState extends State<VimEditor> {
         break;
       case "i":
         _enterInsert();
+        break;
+      case "s": // fejlécen: a szekció tartalmának első sorába
+        if (_sec[_row]) _enterSectionBody();
         break;
       case "a":
         _enterInsert(_col + 1);
