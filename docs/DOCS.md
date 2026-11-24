@@ -10,18 +10,12 @@ A D egy billentyűzetes, vim-szerű szövegszerkesztő Flutterben (Linux asztal)
 | `d_app/lib/app.dart` | `MaterialApp`, sötét téma (`blueGrey`), a főképernyő a `VimEditor`. `debugShowCheckedModeBanner: true`. |
 | `d_app/lib/config.dart` | Beállítások: `kPanelName` (a panel neve, alapból `QTask`), `kPanelBaseRows` (alap sorszám, 5), `kPanelBelow` (fókuszban a kijelöléstől lefelé látszó elemek száma, 4). |
 | `d_app/lib/vim_editor.dart` | A teljes szerkesztő: állapot, billentyűkezelés, megjelenítés, QTask panel, értesítések. Körülbelül 1000 sor. |
-| `d_app/lib/line_render.dart` | Ideiglenesen kikapcsolva. A teljes tartalma (színek, `<section>` sorelemző) kommentben van, nincs importálva. |
 | `d_app/test/widget_test.dart` | Smoke teszt: a `MyApp` a `VimEditor`-t mutatja. |
 
 Platform-mappák: `android`, `ios`, `linux`, `macos`, `web`, `windows`. Függőségek: `google_fonts`, `cupertino_icons`.
 
 ## Állapot a kódban
 
-**Sorok és szekciók**
-- `_lines` (szöveg) és `_sec` (szekció-jelölő) párhuzamos lista. A szekció nincs a szövegben.
-- Sor-műveletek csak `_insertLine` / `_removeLines` segédeken át, hogy a két lista hossza egyezzen.
-- Yank és paste a szekció-jelölést is viszi (`_register`, `_regSec`).
-- `_syncSections`: üres sorból a szekció megszűnik.
 
 **Módok**
 - `_mode`: `normal`, `insert`, `visual`.
@@ -49,31 +43,24 @@ Platform-mappák: `android`, `ios`, `linux`, `macos`, `web`, `windows`. Függős
 - Mozgás: `h j k l`, nyilak, `0`, `$`, `_`, `w`, `b`, `G`; darabszám elé (`10j`).
 - Szerkesztés: `x`, `dd`, `yy`, `p`, `P`, `o`, `O`, `i`, `a`, `A`, `I`.
 - `v`: vizuális (sor) kijelölés, `j`/`k`, `y`, `d`, `v` vagy `Esc` kilép.
-- `yy`, `dd`, vizuálisban `y`/`d`: csak a belső regiszterbe kerül (megőrzi a szekció-jelölőt). `p` / `P`: a belső regiszter.
+- `yy`, `dd`, vizuálisban `y`/`d`: csak a belső regiszterbe kerül. `p` / `P`: a belső regiszter.
 - Rendszer vágólap (`cv`): normálban `c` után `v` a vágólap beillesztése a sor alá. Vizuálban `c` a kijelölést másolja a rendszer vágólapra, és értesítést mutat.
 - `Ctrl+C` vizuálisban: ugyanaz, mint a vizuális `c`. `Ctrl+V`: a vágólap beillesztése (normál: a sor alá, insert: a kurzornál, vizuál: a kijelölés helyére). Más módban a Ctrl+C a munkaterületé.
 - Jobb klikk: helyi menü, „Másolás” (csak vizuálisban aktív) és „Beillesztés”.
 - Egér: kattintás a sorra (a kurzor a kattintott karakterre áll), húzás a sorok között vizuális kijelölés (a lenyomás sora a horgony). Kattintás vizuálisban kilép belőle. Húzás a szerkesztő szélén kívülre nem görget.
-- `ms`: a sor szövege lesz a szekció neve. Ha a fölötte lévő sor nem üres, a szekció elé üres sor kerül. A kurzor a szekció alatti sorba ugrik (ha nincs, létrejön). Ha van azonos nevű QTask elem, az alap szövege a szekció alá kerül, a kurzor annak a végére.
-- `mc`: kódblokk (` ``` ` sorok közé).
 - `mq`: INPUT mód, lásd lent.
-- Fa: minden sornak van szintje (behúzása). Gyerek az, ami beljebb van. A fejléc egy jelölés a során. A `>` / `<` és a `J`/`K`/`H`/`L` navigáció törölve.
-- Enter: szövegsor után ugyanaz a szint, fejléc után egyel beljebb. Két üres sor után a következő szöveg egyel kijjebb kerül.
-- `ms`: a sor fejléc lesz a saját szintjén; a fejléc alatt egy szinttel beljebb lévő sor kapja a kurzort.
 - `mw`: a QTask panel. Ha zárva van, megnyitja és fókuszba viszi; ha nyitva van, de a szövegben vagy, a fókuszt a panelre viszi; ha a panelen vagy, bezárja.
 
 **INPUT mód (`mq`)**
-- Formátum: `Szekciónév: alap szöveg`. A név kötelező, az alap szöveg nem.
+- Formátum: `Név: alap szöveg`. A név kötelező, az alap szöveg nem.
 - A beírt szöveg a jelenlegi karakter után kezdődik, erős kék háttéren (halvány kék, `0xFF1E3A8A`).
 - A kurzor üres mezőnél kék, gépelés közben fehér.
 - Bal/jobb nyilak: mozgás a beírt szövegben. Backspace: törlés a kurzor előtt.
 - `Enter`: mentés a QTask panelbe. `Esc`: elvetés.
-- Üres mezőnél nem menthető, a név üres marad: értesítés „Szekció név kötelező”.
 
 **VIEW mód (QTask panel fókuszban)**
 - `j` / `k` vagy nyilak: kijelölés le-fel.
 - `d`: a kijelölt elem törlése.
-- `Enter`: a kijelölt elem beszúrása szekcióként a kurzor sorába (ha az üres) vagy a kurzor fölé (ha nem), az `ms` szabályai szerint.
 - `Esc`: fókusz vissza a szövegre; a panel nyitva marad.
 - `m` `w`: bezárja a panelt.
 
