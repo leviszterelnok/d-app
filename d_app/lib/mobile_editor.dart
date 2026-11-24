@@ -72,6 +72,10 @@ class _MobileEditorState extends State<MobileEditor>
   Timer? _saveTimer;
   Future<bool> _saveChain = Future.value(true);
   String _savedJournal = "";
+  // a sorokhoz tartozó szekció-jelölők és szintek, a mentés megőrzi őket
+  List<String> _metaLines = [""];
+  List<bool> _metaSec = [false];
+  List<int> _metaLvl = [0];
   String? _legacyJournal;
   String? _legacyQtask;
   bool _legacyPending = false;
@@ -126,8 +130,14 @@ class _MobileEditorState extends State<MobileEditor>
 
   String _journalJson() {
     final lines = _cur.text.split("\n");
+    final meta = alignMeta(_metaLines, _metaSec, _metaLvl, lines);
+    _metaLines = lines;
+    _metaSec = meta.sec;
+    _metaLvl = meta.lvl;
     return encodeJournal(JournalDoc(
       lines: lines,
+      sec: meta.sec,
+      lvl: meta.lvl,
       qtask: [for (final e in _mq) {"name": e.name, "base": e.base}],
     ));
   }
@@ -142,6 +152,9 @@ class _MobileEditorState extends State<MobileEditor>
       final doc = decodeJournal(j, q);
       final text = doc.lines.join("\n");
       _cur = _Snap(text, 0);
+      _metaLines = doc.lines;
+      _metaSec = doc.sec;
+      _metaLvl = doc.lvl;
       _ctrl.value = TextEditingValue(text: text);
       _mq
         ..clear()

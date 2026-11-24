@@ -59,6 +59,7 @@ class VimEditorState extends State<VimEditor> {
   static const double _fontSize = 16;
   static const double _lineHeight = 1.5;
   static const double _gutterWidth = 48;
+  static const double _indentStep = 12; // egy blokk-szint behúzása
 
   late final FocusNode _focus = widget.focus ?? FocusNode();
   final List<GlobalKey> _rowKeys = []; // soronkénti kulcs, görgetéshez
@@ -66,6 +67,8 @@ class VimEditorState extends State<VimEditor> {
   final GlobalKey _viewKey = GlobalKey(); // a görgethető nézet, a mérése miatt
 
   List<String> _lines = [""];
+  List<bool> _sec = [false]; // fejléc-e a sor (szekció neve), a szövegen kívül
+  List<int> _lvl = [0]; // a sor blokk-szintje (mélysége)
   int _row = 0;
   int _col = 0;
   _Mode _mode = _Mode.normal;
@@ -74,6 +77,13 @@ class VimEditorState extends State<VimEditor> {
   int _pendingN = 1; // a függőben lévő parancs (d/y) darabszáma
   int? _anchor; // vizuális módban a kijelölés kezdősora
   List<String> _register = [];
+  List<bool> _regSec = [];
+  List<int> _regLvl = [];
+  // visual ms: névbekérés a képernyő közepén
+  bool _nameMode = false;
+  String _nameBuf = "";
+  int _nameFrom = 0;
+  int _nameTo = 0;
   // régi (v1) napló: a backup-hoz szükséges nyers tartalom, és hogy még át kell-e alakítani
   String? _legacyJournal;
   String? _legacyQtask;
@@ -154,6 +164,118 @@ class VimEditorState extends State<VimEditor> {
     if (_col > 0) _col--;
   }
 
+  // ---- blokkok ----
+  // Egy sor blokkja a szintje. A fejléc (szekció) a szülő blokkban áll, a tartalma
+  // a fejléc alatt, eggyel beljebb (szint + 1) lévő sorok, amíg szint nem kisebb.
+
+  // j/k és a nyilak: a következő/előző sor ugyanabban a blokkban. Kisebb szintnél
+  // megáll (kilép a blokkból), nagyobbat átugrik (beágyazott blokk tartalma).
+  void _blockStep(int dir) {
+    final d = _lvl[_row];
+    for (var i = _row + dir; i >= 0 && i < _lines.length; i += dir) {
+      if (_lvl[i] < d) return;
+      if (_lvl[i] == d) {
+        _row = i;
+        _col = 0;
+        return;
+      }
+    }
+  }
+
+  // g a fejlécen: insert módba a szekció saját blokkjának első sorába
+  void _enterSectionBody() {
+    final lvl = _lvl[_row];
+    final next = _row + 1;
+    if (next >= _lines.length || _lvl[next] <= lvl) {
+      _insertLine(next, "", false, lvl + 1);
+    }
+    _row = next;
+    _col = 0;
+    _enterInsert();
+  }
+
+  // ms: a sor szövege lesz a szekció neve; a kurzor az új (üres) tartalmi sorba kerül
+  void _makeSection(int row) {
+    final name = _lines[row].trim();
+    if (name.isEmpty) {
+      _notify("Üres sorból nem lehet szekció");
+      return;
+    }
+    if (_sec[row]) {
+      _notify("Ez már szekció");
+      return;
+    }
+    final d = _lvl[row];
+    _lines[row] = name;
+    _sec[row] = true;
+    _insertLine(row + 1, "", false, d + 1);
+    _row = row + 1;
+    _col = 0;
+    _notify("Szekció: $name");
+  }
+
+  // mq Enter: a panel elemének neve lesz a szekció, az alap szövege a tartalma.
+  // Az elem törlődik a listából.
+  void _mwInsert() {
+    if (_mq.isEmpty) return;
+    _mwSel = _mwSel.clamp(0, _mq.length - 1);
+    final item = _mwList[_mwSel];
+    _mwFocus = false;
+    final row = _row;
+    final d = _lvl[row];
+    if (_lines[row].trim().isEmpty && !_sec[row]) {
+      _lines[row] = item.name;
+      _sec[row] = true;
+    } else {
+      _insertLine(row, item.name, true, d);
+    }
+    final head = _row + 1;
+    _insertLine(head, item.base, false, d + 1);
+    _mq.removeWhere((e) => e.name == item.name);
+    _row = head;
+    _col = item.base.length;
+    _mwSel = _mq.isEmpty ? 0 : _mwSel.clamp(0, _mq.length - 1);
+  }
+
+  // visual ms után: a kijelölt sorok (mozgatva, nem másolva) új szekció tartalma lesz,
+  // a szekció a kijelölés helyén, a kijelölés szintjén áll.
+  void _moveSelectionToSection(String name, int from, int to) {
+    final d = _lvl[from];
+    var minL = _lvl[from];
+    for (var i = from; i <= to; i++) {
+      if (_lvl[i] < minL) minL = _lvl[i];
+    }
+    final texts = _lines.sublist(from, to + 1);
+    final secs = _sec.sublist(from, to + 1);
+    final lvls = _lvl.sublist(from, to + 1);
+    _removeWithLift(from, to);
+    _insertLine(from, name, true, d);
+    for (var i = 0; i < texts.length; i++) {
+      _insertLine(from + 1 + i, texts[i], secs[i], lvls[i] - minL + d + 1);
+    }
+    _row = from;
+    _col = 0;
+  }
+
+  // Szint a beillesztéshez: az `at` előtti sor blokkjának tartalma
+  int _targetLvl(int at) {
+    if (at <= 0 || _lines.isEmpty) return 0;
+    final above = at - 1 < _lines.length ? at - 1 : _lines.length - 1;
+    return _lvl[above] + (_sec[above] ? 1 : 0);
+  }
+
+  // A fa szabálya: a sor szintje legfeljebb az előző sor szintje + 1 (és csak
+  // fejléc után nőhet). Minden változás után ezzel állnak helyre a szintek.
+  void _normalizeLevels() {
+    if (_lines.isEmpty) return;
+    if (_lvl[0] != 0) _lvl[0] = 0;
+    for (var i = 1; i < _lines.length; i++) {
+      if (_lvl[i] < 0) _lvl[i] = 0;
+      final cap = _lvl[i - 1] + (_sec[i - 1] ? 1 : 0);
+      if (_lvl[i] > cap) _lvl[i] = cap;
+    }
+  }
+
   // ---- szerkesztés ----
 
   void _insertText(String t) {
@@ -162,15 +284,28 @@ class VimEditorState extends State<VimEditor> {
     _col += t.length;
   }
 
+  // Enter: a blokk tartománya bővül. Fejléc után a tartalom első sora (szint + 1).
   void _newline() {
     final s = _lines[_row];
-    _lines[_row] = s.substring(0, _col);
-    _insertLine(_row + 1, s.substring(_col));
+    final head = s.substring(0, _col);
+    final tail = s.substring(_col);
+    final d = _lvl[_row];
+    final wasSec = _sec[_row];
+    _lines[_row] = head;
+    _insertLine(_row + 1, tail, false, wasSec ? d + 1 : d);
     _row++;
     _col = 0;
   }
 
   void _backspace() {
+    // fejléc elején: csak üres sor fölé mozog (az üres sor eltűnik), szöveg fölé nem
+    if (_col == 0 && _row > 0 && _sec[_row]) {
+      if (_lines[_row - 1].trim().isEmpty) {
+        _removeLines(_row - 1, _row - 1);
+        _row--;
+      }
+      return;
+    }
     if (_col > 0) {
       final s = _lines[_row];
       _lines[_row] = s.substring(0, _col - 1) + s.substring(_col);
@@ -190,9 +325,13 @@ class VimEditorState extends State<VimEditor> {
     _lines[_row] = s.substring(0, _col) + s.substring(_col + 1);
   }
 
+  // Sorok törlése. Törölt fejléc: a tartalma a fölötte lévő blokkhoz csatlakozik
+  // (a szintje eggyel csökken).
   void _deleteLines(int from, int to) {
     _register = _lines.sublist(from, to + 1);
-    _removeLines(from, to);
+    _regSec = _sec.sublist(from, to + 1);
+    _regLvl = _lvl.sublist(from, to + 1);
+    _removeWithLift(from, to);
     if (_lines.isEmpty) _insertLine(0, "");
     _row = from;
     _col = 0;
@@ -200,6 +339,8 @@ class VimEditorState extends State<VimEditor> {
 
   void _yankLines(int from, int to) {
     _register = _lines.sublist(from, to + 1);
+    _regSec = _sec.sublist(from, to + 1);
+    _regLvl = _lvl.sublist(from, to + 1);
   }
 
   // kijelölés másolása a rendszer vágólapjára (sorok, \n-nel), értesítéssel.
@@ -217,10 +358,11 @@ class VimEditorState extends State<VimEditor> {
     return s.split("\n");
   }
 
-  // sorok beszúrása az `at` helyre, a kurzor az első beszúrt sorra kerül
+  // sorok beszúrása az `at` helyre (a cél szintjén), a kurzor az első beszúrt sorra kerül
   void _pasteLines(List<String> ls, int at) {
+    final lvl = _targetLvl(at);
     for (var i = 0; i < ls.length; i++) {
-      _insertLine(at + i, ls[i]);
+      _insertLine(at + i, ls[i], false, lvl);
     }
     _row = at;
     _col = 0;
@@ -235,10 +377,11 @@ class VimEditorState extends State<VimEditor> {
     final s = _lines[_row];
     final head = s.substring(0, _col);
     final tail = s.substring(_col);
+    final lvl = _lvl[_row];
     _lines[_row] = head + ls.first;
     for (var i = 1; i < ls.length; i++) {
       final last = i == ls.length - 1;
-      _insertLine(_row + i, last ? ls[i] + tail : ls[i]);
+      _insertLine(_row + i, last ? ls[i] + tail : ls[i], false, lvl);
     }
     _row += ls.length - 1;
     _col = ls.last.length;
@@ -255,23 +398,28 @@ class VimEditorState extends State<VimEditor> {
         _insertClipText(ls);
       } else if (_mode == _Mode.visual) {
         final from = _selFrom;
-        _removeLines(_selFrom, _selTo);
+        _removeWithLift(_selFrom, _selTo);
         _exitVisual();
         _pasteLines(ls, from);
       } else {
         _pasteLines(ls, _row + 1);
       }
       _clamp();
+      _normalizeLevels();
     });
     _ensureVisible();
     _scheduleSave();
     widget.onChanged?.call();
   }
 
+  // p / P: a belső regiszter sorai a cél szintjéhez igazodnak (a relatív szintek megmaradnak)
   void _paste(int at) {
     if (_register.isEmpty) return;
+    final target = _targetLvl(at);
+    final delta = target - _regLvl[0];
     for (var i = 0; i < _register.length; i++) {
-      _insertLine(at + i, _register[i]);
+      final raw = _regLvl[i] + delta;
+      _insertLine(at + i, _register[i], _regSec[i], raw < 0 ? 0 : raw);
     }
     _row = at;
     _col = 0;
@@ -296,14 +444,35 @@ class VimEditorState extends State<VimEditor> {
   }
 
   // ---- sorok ----
-  // Minden sorváltozás ezeken megy, hogy a két lista hossza egyezzen.
+  // Minden sorváltozás ezeken megy, hogy a három lista hossza egyezzen.
 
-  void _insertLine(int at, String text) {
+  void _insertLine(int at, String text, [bool sec = false, int lvl = 0]) {
     _lines.insert(at, text);
+    _sec.insert(at, sec);
+    _lvl.insert(at, lvl);
   }
 
   void _removeLines(int from, int to) {
     _lines.removeRange(from, to + 1);
+    _sec.removeRange(from, to + 1);
+    _lvl.removeRange(from, to + 1);
+  }
+
+  // Törlés fejléc-szabállyal: a törölt fejlécek után a tartalom, ami a törölt rész után
+  // következik, eggyel kisebb szintet kap minden törölt fejléc után.
+  void _removeWithLift(int from, int to) {
+    final lift = List<int>.filled(_lines.length, 0);
+    for (var h = from; h <= to; h++) {
+      if (!_sec[h]) continue;
+      for (var j = to + 1; j < _lines.length && _lvl[j] > _lvl[h]; j++) {
+        lift[j]++;
+      }
+    }
+    for (var j = to + 1; j < _lines.length; j++) {
+      final nl = _lvl[j] - lift[j];
+      _lvl[j] = nl < 0 ? 0 : nl;
+    }
+    _removeLines(from, to);
   }
 
   // ---- szó mozgás (csak soron belül) ----
@@ -342,7 +511,7 @@ class VimEditorState extends State<VimEditor> {
     if (widget.passKeys?.call() ?? false) return KeyEventResult.ignored;
     // Ctrl+C / Ctrl+V: a szerkesztő vágólapja. Visualban a Ctrl+C másol, a többi Ctrl-kombináció a munkaterületé.
     if (hk.isControlPressed && !hk.isAltPressed && _isClipboardKey(event)) {
-      if (!_loaded || _cmdMode || _mqInput || _mwFocus) return KeyEventResult.ignored;
+      if (!_loaded || _cmdMode || _mqInput || _mwFocus || _nameMode) return KeyEventResult.ignored;
       final copy = event.logicalKey == LogicalKeyboardKey.keyC;
       if (copy && _mode != _Mode.visual) return KeyEventResult.ignored;
       if (copy) {
@@ -362,6 +531,8 @@ class VimEditorState extends State<VimEditor> {
     setState(() {
       if (_cmdMode) {
         _handleCmd(event);
+      } else if (_nameMode) {
+        _handleName(event);
       } else if (_mqInput) {
         _handleMq(event);
       } else if (_mwFocus) {
@@ -377,6 +548,7 @@ class VimEditorState extends State<VimEditor> {
         }
       }
       _clamp();
+      _normalizeLevels();
     });
     _ensureVisible();
     _scheduleSave();
@@ -391,6 +563,12 @@ class VimEditorState extends State<VimEditor> {
   void _handleInsert(KeyEvent event) {
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape) {
+      // üres nevű fejléc Esc-re megszűnik (a tartalma a fölötte lévő blokkhoz csatlakozik)
+      if (_sec[_row] && _lines[_row].trim().isEmpty) {
+        _enterNormal();
+        _deleteLines(_row, _row);
+        return;
+      }
       _enterNormal();
     } else if (key == LogicalKeyboardKey.backspace) {
       _backspace();
@@ -402,9 +580,9 @@ class VimEditorState extends State<VimEditor> {
     } else if (key == LogicalKeyboardKey.arrowRight) {
       _col++;
     } else if (key == LogicalKeyboardKey.arrowUp) {
-      _row--;
+      _blockStep(-1);
     } else if (key == LogicalKeyboardKey.arrowDown) {
-      _row++;
+      _blockStep(1);
     } else {
       final ch = event.character;
       if (ch != null && ch.isNotEmpty && ch.codeUnitAt(0) >= 0x20) {
@@ -424,11 +602,11 @@ class VimEditorState extends State<VimEditor> {
       return;
     }
     if (key == LogicalKeyboardKey.arrowUp) {
-      _row--;
+      _blockStep(-1);
       return;
     }
     if (key == LogicalKeyboardKey.arrowDown) {
-      _row++;
+      _blockStep(1);
       return;
     }
     if (key == LogicalKeyboardKey.escape) {
@@ -458,6 +636,7 @@ class VimEditorState extends State<VimEditor> {
       _pending = "";
       if (p == "d" && ch == "d") _deleteLines(_row, last);
       if (p == "y" && ch == "y") _yankLines(_row, last);
+      if (p == "m" && ch == "s") _makeSection(_row);
       if (p == "m" && ch == "q") _startMq();
       if (p == "m" && ch == "w") _toggleMw();
       if (p == "c" && ch == "v") _pasteClipboard();
@@ -482,10 +661,17 @@ class VimEditorState extends State<VimEditor> {
         _col += n;
         break;
       case "j":
-        _row += n;
+        for (var i = 0; i < n; i++) {
+          _blockStep(1);
+        }
         break;
       case "k":
-        _row -= n;
+        for (var i = 0; i < n; i++) {
+          _blockStep(-1);
+        }
+        break;
+      case "g": // fejlécen: a szekció saját blokkjába
+        if (_sec[_row]) _enterSectionBody();
         break;
       case "0":
         _col = 0;
@@ -552,13 +738,13 @@ class VimEditorState extends State<VimEditor> {
         _enterInsert(0);
         break;
       case "o":
-        _insertLine(_row + 1, "");
+        _insertLine(_row + 1, "", false, _lvl[_row] + (_sec[_row] ? 1 : 0));
         _row++;
         _col = 0;
         _enterInsert();
         break;
       case "O":
-        _insertLine(_row, "");
+        _insertLine(_row, "", false, _lvl[_row]);
         _col = 0;
         _enterInsert();
         break;
@@ -582,23 +768,32 @@ class VimEditorState extends State<VimEditor> {
       return;
     }
     if (key == LogicalKeyboardKey.arrowUp) {
-      _row--;
+      _blockStep(-1);
       return;
     }
     if (key == LogicalKeyboardKey.arrowDown) {
-      _row++;
+      _blockStep(1);
       return;
     }
 
     final ch = event.character;
     if (ch == null || ch.isEmpty) return;
 
+    if (_pending == "m") {
+      _pending = "";
+      if (ch == "s") _startNameInput();
+      return;
+    }
+
     switch (ch) {
       case "j":
-        _row++;
+        _blockStep(1);
         break;
       case "k":
-        _row--;
+        _blockStep(-1);
+        break;
+      case "m":
+        _pending = "m";
         break;
       case "y":
         _yankLines(_selFrom, _selTo);
@@ -616,6 +811,72 @@ class VimEditorState extends State<VimEditor> {
         _exitVisual();
         break;
     }
+  }
+
+  // visual ms: névbekérés a képernyő közepén; a kijelölés a névvel együtt mozog
+  void _startNameInput() {
+    _nameFrom = _selFrom;
+    _nameTo = _selTo;
+    _nameBuf = "";
+    _nameMode = true;
+  }
+
+  void _handleName(KeyEvent event) {
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      _nameMode = false;
+      _exitVisual();
+      return;
+    }
+    if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) {
+      final name = _nameBuf.trim();
+      if (name.isEmpty) {
+        _notify("Név kötelező");
+        return;
+      }
+      _nameMode = false;
+      _exitVisual();
+      _moveSelectionToSection(name, _nameFrom, _nameTo);
+      return;
+    }
+    if (key == LogicalKeyboardKey.backspace) {
+      if (_nameBuf.isNotEmpty) {
+        _nameBuf = _nameBuf.substring(0, _nameBuf.length - 1);
+      }
+      return;
+    }
+    final ch = event.character;
+    if (ch != null && ch.isNotEmpty && ch.codeUnitAt(0) >= 0x20) {
+      _nameBuf += ch;
+    }
+  }
+
+  Widget _buildNameBox(ColorScheme cs) {
+    final style = GoogleFonts.inter(
+      fontSize: _fontSize,
+      height: _lineHeight,
+      color: cs.onSurface,
+    );
+    return Center(
+      child: Container(
+        width: 360,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: cs.surface,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: kAccent),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text("Szekció neve", style: style.copyWith(color: cs.onSurfaceVariant)),
+            const SizedBox(height: 8),
+            Text("$_nameBuf|", style: style),
+          ],
+        ),
+      ),
+    );
   }
 
   GlobalKey _keyFor(int i) {
@@ -642,16 +903,17 @@ class VimEditorState extends State<VimEditor> {
   int _colAt(int i, Offset global) {
     final rb = _keyFor(i).currentContext!.findRenderObject()! as RenderBox;
     final origin = rb.localToGlobal(Offset.zero);
-    final x = global.dx - origin.dx - _gutterWidth;
+    final indentPx = _lvl[i] * _indentStep;
+    final x = global.dx - origin.dx - _gutterWidth - indentPx;
     final y = global.dy - origin.dy;
-    final textW = rb.size.width - _gutterWidth;
+    final textW = rb.size.width - _gutterWidth - indentPx;
     final tp = TextPainter(
       text: TextSpan(
         text: _lines[i],
         style: GoogleFonts.inter(
           fontSize: _fontSize,
           height: _lineHeight,
-          fontWeight: FontWeight.w400,
+          fontWeight: _sec[i] ? FontWeight.w700 : FontWeight.w400,
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -941,6 +1203,10 @@ class VimEditorState extends State<VimEditor> {
       _pending = "";
       return;
     }
+    if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) {
+      _mwInsert();
+      return;
+    }
     if (key == LogicalKeyboardKey.arrowDown) {
       _mwMove(1);
       return;
@@ -1067,6 +1333,8 @@ class VimEditorState extends State<VimEditor> {
 
   String _journalJson() => encodeJournal(JournalDoc(
         lines: _lines,
+        sec: _sec,
+        lvl: _lvl,
         qtask: [for (final e in _mq) {"name": e.name, "base": e.base}],
       ));
 
@@ -1079,6 +1347,8 @@ class VimEditorState extends State<VimEditor> {
       if (!mounted) return;
       final doc = decodeJournal(j, q);
       _lines = doc.lines;
+      _sec = doc.sec;
+      _lvl = doc.lvl;
       _mq
         ..clear()
         ..addAll([for (final e in doc.qtask) _MqItem(e["name"]!, e["base"]!)]);
@@ -1208,6 +1478,7 @@ class VimEditorState extends State<VimEditor> {
                   child: _buildMw(cs),
                 ),
               ),
+            if (_nameMode) Positioned.fill(child: _buildNameBox(cs)),
             Positioned(right: 8, top: 8, child: _buildNotes(cs)),
             if (_saveError != null)
               Positioned(
@@ -1228,8 +1499,9 @@ class VimEditorState extends State<VimEditor> {
       fontSize: _fontSize,
       height: _lineHeight,
       color: cs.onSurface,
-      fontWeight: FontWeight.w400,
+      fontWeight: _sec[i] ? FontWeight.w700 : FontWeight.w400,
     );
+    final indentPx = _lvl[i] * _indentStep;
     final num = isCur ? i + 1 : (i - _row).abs();
     final gutterStyle = GoogleFonts.inter(
       fontSize: _fontSize,
@@ -1246,7 +1518,7 @@ class VimEditorState extends State<VimEditor> {
         final wrapped = _isWrapped(
           _lines[i],
           base,
-          bc.maxWidth - _gutterWidth,
+          bc.maxWidth - _gutterWidth - indentPx,
         );
         final content = Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1263,11 +1535,14 @@ class VimEditorState extends State<VimEditor> {
               ),
             ),
             Expanded(
-              child: divider != null && !(isCur && !_mwFocus)
-                  ? _buildDivider(divider, base, cs)
-                  : isCur && !_mwFocus
-                      ? _buildCursorLine(base)
-                      : Text(_lines[i], style: base),
+              child: Padding(
+                padding: EdgeInsets.only(left: indentPx),
+                child: divider != null && !(isCur && !_mwFocus)
+                    ? _buildDivider(divider, base, cs)
+                    : isCur && !_mwFocus
+                        ? _buildCursorLine(base)
+                        : Text(_lines[i], style: base),
+              ),
             ),
           ],
         );
