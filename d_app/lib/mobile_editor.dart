@@ -631,41 +631,32 @@ class _MobileEditorState extends State<MobileEditor>
   Widget _buildEditor(ColorScheme cs) {
     return LayoutBuilder(
       builder: (ctx, c) {
-        final w = c.maxWidth;
-        final innerW = w - _textLeft - _textRight;
-        final tp = TextPainter(
+        final innerW = c.maxWidth - _textLeft - _textRight;
+        // a kurzor-követéshez: ugyanaz a szöveg, ugyanaz a szélesség
+        _lastTp = TextPainter(
           text: _ctrl.buildTextSpan(
               context: ctx, style: _editorStyle, withComposing: false),
           textDirection: TextDirection.ltr,
         )..layout(maxWidth: innerW < 0 ? 0 : innerW);
-        _lastTp = tp;
-        final h = _textTop + tp.height + 120;
-        return SizedBox(
-          width: w,
-          height: h,
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: TextField(
-                  controller: _ctrl,
-                  focusNode: _editorFocus,
-                  autofocus: true,
-                  maxLines: null,
-                  // a belső görgetést kikapcsoljuk: a húzás a külső görgetőt mozgatja
-                  scrollPhysics: const NeverScrollableScrollPhysics(),
-                  textAlignVertical: TextAlignVertical.top,
-                  keyboardType: TextInputType.multiline,
-                  style: _editorStyle,
-                  decoration: const InputDecoration(
-                    border: InputBorder.none,
-                    contentPadding: EdgeInsets.fromLTRB(
-                        _textLeft, _textTop, _textRight, _textTop),
-                    hintText: "Írj ide…",
-                  ),
-                  onChanged: _onTyped,
-                ),
-              ),
-            ],
+        // A szövegmező magassága a tartalmától függ (nincs fix magasság), így a külső
+        // görgető mindig a teljes szöveget látja. A belső görgetést kikapcsoljuk.
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(_textLeft, _textTop, _textRight, 120),
+          child: TextField(
+            controller: _ctrl,
+            focusNode: _editorFocus,
+            autofocus: true,
+            maxLines: null,
+            scrollPhysics: const NeverScrollableScrollPhysics(),
+            textAlignVertical: TextAlignVertical.top,
+            keyboardType: TextInputType.multiline,
+            style: _editorStyle,
+            decoration: const InputDecoration(
+              isCollapsed: true,
+              border: InputBorder.none,
+              hintText: "Írj ide…",
+            ),
+            onChanged: _onTyped,
           ),
         );
       },
