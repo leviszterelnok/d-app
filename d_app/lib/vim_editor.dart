@@ -1263,13 +1263,11 @@ class VimEditorState extends State<VimEditor> {
               ),
             ),
             Expanded(
-              child: Padding(
-                child: divider != null && !(isCur && !_mwFocus)
-                    ? _buildDivider(divider, base, cs)
-                    : isCur && !_mwFocus
-                        ? _buildCursorLine(base)
-                        : Text(_lines[i], style: base),
-              ),
+              child: divider != null && !(isCur && !_mwFocus)
+                  ? _buildDivider(divider, base, cs)
+                  : isCur && !_mwFocus
+                      ? _buildCursorLine(base)
+                      : Text(_lines[i], style: base),
             ),
           ],
         );
