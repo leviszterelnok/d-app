@@ -194,14 +194,15 @@ class VimEditorState extends State<VimEditor> {
   }
 
   // A sor szintjének léptetése a gyerekeivel együtt (> és <).
-  // Beljebb csak akkor, ha az előző sornak van szülője, amelybe a sor bekerül
-  // (szint legfeljebb az előző sor szintje + 1). Kijjebb: a gyerekek a sorral mennek,
-  // a következő testvérek a sor gyerekei lesznek.
+  // Beljebb csak akkor, ha az előző sor szekció-fejléc, amelybe a sor bekerül
+  // (szint legfeljebb az előző sor szintje + 1). Szöveg alá nem húzható be.
+  // Kijjebb: a gyerekek a sorral mennek, a következő testvérek a sor gyerekei lesznek.
   void _shiftLevel(int d) {
     final cur = _lvl[_row];
     if (d > 0) {
       final prev = _row > 0 ? _lvl[_row - 1] : -1;
       if (cur > prev) return;
+      if (_row == 0 || !_sec[_row - 1]) return;
     } else if (cur == 0) {
       return;
     }
