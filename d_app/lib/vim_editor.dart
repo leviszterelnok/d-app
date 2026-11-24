@@ -153,7 +153,21 @@ class VimEditorState extends State<VimEditor> {
     if (col != null) _col = col;
   }
 
-  // s a szekció-fejlécen: insert módba a szekció tartalmának első sorába.
+  // Navigáció a blokkon belül: a következő/előző olyan sor, amelynek szintje
+  // ugyanannyi (ugyanabban a blokkban van). Kisebb szintnél megáll, nagyobbat átugrik.
+  void _blockStep(int dir) {
+    final d = _lvl[_row];
+    for (var i = _row + dir; i >= 0 && i < _lines.length; i += dir) {
+      if (_lvl[i] < d) return;
+      if (_lvl[i] == d) {
+        _row = i;
+        _col = 0;
+        return;
+      }
+    }
+  }
+
+  // g a szekció-fejlécen: insert módba a szekció tartalmának első sorába.
   // Ha a tartalom üres, a fejléc alá egy új, egy szinttel beljebbi sor kerül.
   void _enterSectionBody() {
     final lvl = _lvl[_row];
@@ -250,6 +264,19 @@ class VimEditorState extends State<VimEditor> {
     _register = _lines.sublist(from, to + 1);
     _regSec = _sec.sublist(from, to + 1);
     _regLvl = _lvl.sublist(from, to + 1);
+    // Törölt fejléc: a tartalma (a törölt rész után) a fölötte lévő blokkhoz csatlakozik,
+    // azaz a tartalom szintje eggyel csökken minden törölt fejléc után.
+    final lift = List<int>.filled(_lines.length, 0);
+    for (var h = from; h <= to; h++) {
+      if (!_sec[h]) continue;
+      for (var j = to + 1; j < _lines.length && _lvl[j] > _lvl[h]; j++) {
+        lift[j]++;
+      }
+    }
+    for (var j = to + 1; j < _lines.length; j++) {
+      final nl = _lvl[j] - lift[j];
+      _lvl[j] = nl < 0 ? 0 : nl;
+    }
     _removeLines(from, to);
     if (_lines.isEmpty) _insertLine(0, "");
     _row = from;
@@ -478,6 +505,12 @@ class VimEditorState extends State<VimEditor> {
   void _handleInsert(KeyEvent event) {
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape) {
+      // üres nevű fejléc Esc-re megszűnik (a tartalma a fölötte lévő blokkhoz kerül)
+      if (_sec[_row] && _lines[_row].trim().isEmpty) {
+        _enterNormal();
+        _deleteLines(_row, _row);
+        return;
+      }
       _enterNormal();
     } else if (key == LogicalKeyboardKey.backspace) {
       _backspace();
@@ -489,9 +522,9 @@ class VimEditorState extends State<VimEditor> {
     } else if (key == LogicalKeyboardKey.arrowRight) {
       _col++;
     } else if (key == LogicalKeyboardKey.arrowUp) {
-      _row--;
+      _blockStep(-1);
     } else if (key == LogicalKeyboardKey.arrowDown) {
-      _row++;
+      _blockStep(1);
     } else {
       final ch = event.character;
       if (ch != null && ch.isNotEmpty && ch.codeUnitAt(0) >= 0x20) {
@@ -511,11 +544,11 @@ class VimEditorState extends State<VimEditor> {
       return;
     }
     if (key == LogicalKeyboardKey.arrowUp) {
-      _row--;
+      _blockStep(-1);
       return;
     }
     if (key == LogicalKeyboardKey.arrowDown) {
-      _row++;
+      _blockStep(1);
       return;
     }
     if (key == LogicalKeyboardKey.escape) {
@@ -570,10 +603,14 @@ class VimEditorState extends State<VimEditor> {
         _col += n;
         break;
       case "j":
-        _row += n;
+        for (var i = 0; i < n; i++) {
+          _blockStep(1);
+        }
         break;
       case "k":
-        _row -= n;
+        for (var i = 0; i < n; i++) {
+          _blockStep(-1);
+        }
         break;
       case "0":
         _col = 0;
@@ -630,7 +667,7 @@ class VimEditorState extends State<VimEditor> {
       case "i":
         _enterInsert();
         break;
-      case "s": // fejlécen: a szekció tartalmának első sorába
+      case "g": // fejlécen: a szekció saját blokkjának első sorába
         if (_sec[_row]) _enterSectionBody();
         break;
       case "a":
