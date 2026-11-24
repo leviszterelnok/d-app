@@ -100,7 +100,10 @@ A szerkesztő a Ctrl- és Alt-kombinációkat továbbengedi a munkaterületnek.
 - A teljes fájl egy top-level blokk. Minden sornak van szintje (a blokk mélysége), ez adja a behúzást: `szint × 12 px`. Nincs `{}`.
 - Fejléc (szekció): a sor neve. A fejléc a szülő blokkban áll, a tartalma alatta, eggyel beljebb lévő sorok, amíg szint nem kisebb.
 - Létrehozás: normál módban `ms` a soron (a sor szövege lesz a név, a kurzor az új tartalmi sorba kerül); mq-panelben `Enter` (az elem neve lesz a szekció, az alap szöveg a tartalma, az elem törlődik a listából); visual módban `m` `s`: a képernyő közepén név kérése, a kijelölt sorok (mozgatva) az új szekció tartalma.
-- Navigáció: `j`/`k` és a nyilak csak a saját blokkon belül mozognak (beágyazott blokk tartalmát átugorják, kilépni nem lehet).
+- Megjelenítés: a fejléc sora végén `{`, a blokk utolsó sora alatt a fejléc szintjén `}`. A `{` és `}` csak megjelenítés, a fájlban nincs.
+- Navigáció normálban: `j`/`k` és a nyilak egyesével végigmennek a sorokon és a `}`-ken. Insert módban a nyilak a saját blokkon belül maradnak, a `}`-re nem lépnek.
+- A `}`-n: `j`/`k` lép tovább, `o` új sort nyit a blokk után, a blokk szintjén. Más billentyű ott nem csinál semmit.
+- `J`/`K`: a sor (és a mélyebb sorai) a testvére fölé/alá kerül.
 - `i` sorra: abban a blokkban szerkeszt. `i` fejlécen: a név szerkesztése.
 - `g` fejlécen: insert módba a szekció saját blokkjának első sorába.
 - Enter: a blokk tartománya bővül (ugyanaz a szint; fejléc után a tartalom első sora).

@@ -71,6 +71,8 @@ class VimEditorState extends State<VimEditor> {
   List<int> _lvl = [0]; // a sor blokk-szintje (mélysége)
   int _row = 0;
   int _col = 0;
+  // a kurzor a `}` során van: ilyenkor _row a fejléc, amelynek a blokkját zárja
+  bool _onClose = false;
   _Mode _mode = _Mode.normal;
   String _pending = "";
   String _count = ""; // darabszám a parancs előtt (pl. 10h)
@@ -168,18 +170,152 @@ class VimEditorState extends State<VimEditor> {
   // Egy sor blokkja a szintje. A fejléc (szekció) a szülő blokkban áll, a tartalma
   // a fejléc alatt, eggyel beljebb (szint + 1) lévő sorok, amíg szint nem kisebb.
 
-  // j/k és a nyilak: a következő/előző sor ugyanabban a blokkban. Kisebb szintnél
-  // megáll (kilép a blokkból), nagyobbat átugrik (beágyazott blokk tartalma).
+  // A sor blokkja (-1 = a fájl egésze): az első előtte lévő, nála kisebb szintű sor.
+  int _blockOf(int r) {
+    for (var j = r - 1; j >= 0; j--) {
+      if (_lvl[j] < _lvl[r]) return j;
+    }
+    return -1;
+  }
+
+  // Egy fejléc blokkja az első utána következő, nem mélyebb sornál ér véget (kizárva).
+  int _blockEnd(int h) {
+    var j = h + 1;
+    while (j < _lines.length && _lvl[j] > _lvl[h]) {
+      j++;
+    }
+    return j;
+  }
+
+  // a `}` pozíciókódja (a sorok 0-tól indexelve, így ez negatív)
+  int _closeCode(int h) => -2 - h;
+
+  // Minden fejléchez a `}` helye: a blokk utolsó sora után. Kulcs = az a sor, amely után
+  // a `}` áll; a belsőbb blokk `}`-je van elöl.
+  Map<int, List<int>> _closeMap() {
+    final m = <int, List<int>>{};
+    final open = <int>[]; // fejlécek, amelyek blokkja még tart
+    void shut(int h, int end) => (m[end - 1] ??= []).add(h);
+    for (var j = 0; j < _lines.length; j++) {
+      while (open.isNotEmpty && _lvl[open.last] >= _lvl[j]) {
+        shut(open.removeLast(), j);
+      }
+      if (_sec[j]) open.add(j);
+    }
+    while (open.isNotEmpty) {
+      shut(open.removeLast(), _lines.length);
+    }
+    return m;
+  }
+
+  // a blokk pozíciói: a közvetlen sorai, a végén a `}` (a fájl egészének nincs)
+  List<int> _blockSeq(int b) {
+    final seq = <int>[];
+    final want = b < 0 ? 0 : _lvl[b] + 1;
+    for (var j = b < 0 ? 0 : b + 1; j < _lines.length; j++) {
+      if (b >= 0 && _lvl[j] <= _lvl[b]) break;
+      if (_lvl[j] == want) seq.add(j);
+    }
+    if (b >= 0) seq.add(_closeCode(b));
+    return seq;
+  }
+
+  // insert módban a nyilak: a saját blokkon belül. A `}`-re nem lépnek.
   void _blockStep(int dir) {
-    final d = _lvl[_row];
-    for (var i = _row + dir; i >= 0 && i < _lines.length; i += dir) {
-      if (_lvl[i] < d) return;
-      if (_lvl[i] == d) {
-        _row = i;
-        _col = 0;
-        return;
+    final seq = _blockSeq(_blockOf(_row));
+    final i = seq.indexOf(_row);
+    if (i < 0) return;
+    final j = i + dir;
+    final t = seq[j < 0 ? 0 : (j >= seq.length ? seq.length - 1 : j)];
+    if (t < 0) return;
+    _row = t;
+    _col = 0;
+  }
+
+  // normál módban a j/k és a nyilak: egy lépés az összes pozíción át (sorok és `}`-k)
+  void _flatStep(int dir) {
+    final m = _closeMap();
+    final seq = <int>[];
+    for (var j = 0; j < _lines.length; j++) {
+      seq.add(j);
+      for (final h in m[j] ?? const <int>[]) {
+        seq.add(_closeCode(h));
       }
     }
+    final p = _onClose ? _closeCode(_row) : _row;
+    final i = seq.indexOf(p);
+    if (i < 0) return;
+    final j = i + dir;
+    final t = seq[j < 0 ? 0 : (j >= seq.length ? seq.length - 1 : j)];
+    if (t < 0) {
+      _row = -2 - t;
+      _onClose = true;
+      _col = 0;
+    } else {
+      _row = t;
+      _onClose = false;
+    }
+  }
+
+  // `}` állapotban: `o` a blokk után, a blokk szintjén nyit új sort
+  void _openAfterClose() {
+    final h = _row;
+    final e = _blockEnd(h);
+    _insertLine(e, "", false, _lvl[h]);
+    _row = e;
+    _col = 0;
+    _onClose = false;
+    _enterInsert();
+  }
+
+  // a `}`-n csak lépni és új sort nyitni lehet; más billentyű a `}`-n marad
+  void _closeKey(String? ch) {
+    switch (ch) {
+      case "j":
+        _flatStep(1);
+        break;
+      case "k":
+        _flatStep(-1);
+        break;
+      case "o":
+        _openAfterClose();
+        break;
+      case ":":
+        _onClose = false;
+        _cmdMode = true;
+        _cmdBuf = "";
+        _cmdError = null;
+        break;
+    }
+  }
+
+  // J/K: a sor (és a mélyebb sorai, azaz a blokkja) a szomszédos testvére fölé/alá kerül
+  void _moveUnit(int dir) {
+    final r = _row;
+    final e = _blockEnd(r);
+    if (dir > 0) {
+      if (e >= _lines.length || _lvl[e] != _lvl[r]) return;
+      final e2 = _blockEnd(e);
+      _swapAdjacent(r, e, e2);
+      _row = r + (e2 - e);
+    } else {
+      var p = r - 1;
+      while (p >= 0 && _lvl[p] > _lvl[r]) {
+        p--;
+      }
+      if (p < 0 || _lvl[p] != _lvl[r]) return;
+      _swapAdjacent(p, r, e);
+      _row = p;
+    }
+    _col = 0;
+  }
+
+  // [a,b) és [b,c) felcserélése (a két tartomány szintje változatlan)
+  void _swapAdjacent(int a, int b, int c) {
+    List<T> reorder<T>(List<T> l) => [...l.sublist(b, c), ...l.sublist(a, b)];
+    _lines.replaceRange(a, c, reorder(_lines));
+    _sec.replaceRange(a, c, reorder(_sec));
+    _lvl.replaceRange(a, c, reorder(_lvl));
   }
 
   // g a fejlécen: insert módba a szekció saját blokkjának első sorába
@@ -529,6 +665,8 @@ class VimEditorState extends State<VimEditor> {
     if (hk.isAltPressed || hk.isControlPressed) return KeyEventResult.ignored;
     if (!_loaded) return KeyEventResult.handled; // betöltés előtt nem írunk
     setState(() {
+      final wasClose = _onClose;
+      _onClose = false;
       if (_cmdMode) {
         _handleCmd(event);
       } else if (_nameMode) {
@@ -544,7 +682,7 @@ class VimEditorState extends State<VimEditor> {
           case _Mode.visual:
             _handleVisual(event);
           case _Mode.normal:
-            _handleNormal(event);
+            _handleNormal(event, wasClose);
         }
       }
       _clamp();
@@ -591,22 +729,27 @@ class VimEditorState extends State<VimEditor> {
     }
   }
 
-  void _handleNormal(KeyEvent event) {
+  void _handleNormal(KeyEvent event, bool onClose) {
     final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _flatStep(-1);
+      return;
+    }
+    if (key == LogicalKeyboardKey.arrowDown) {
+      _flatStep(1);
+      return;
+    }
+    if (onClose) {
+      _onClose = true; // alapból a `}` marad a kurzoron
+      _closeKey(key == LogicalKeyboardKey.escape ? null : event.character);
+      return;
+    }
     if (key == LogicalKeyboardKey.arrowLeft) {
       _col--;
       return;
     }
     if (key == LogicalKeyboardKey.arrowRight) {
       _col++;
-      return;
-    }
-    if (key == LogicalKeyboardKey.arrowUp) {
-      _row--;
-      return;
-    }
-    if (key == LogicalKeyboardKey.arrowDown) {
-      _row++;
       return;
     }
     if (key == LogicalKeyboardKey.escape) {
@@ -661,10 +804,20 @@ class VimEditorState extends State<VimEditor> {
         _col += n;
         break;
       case "j":
-        _row += n;
+        for (var i = 0; i < n; i++) {
+          _flatStep(1);
+        }
         break;
       case "k":
-        _row -= n;
+        for (var i = 0; i < n; i++) {
+          _flatStep(-1);
+        }
+        break;
+      case "J":
+        _moveUnit(1);
+        break;
+      case "K":
+        _moveUnit(-1);
         break;
       case "g": // fejlécen: a szekció saját blokkjába
         if (_sec[_row]) _enterSectionBody();
@@ -961,6 +1114,7 @@ class VimEditorState extends State<VimEditor> {
       _pressRow = i;
       _pressDrag = false;
       if (_mode == _Mode.visual) _exitVisual();
+      _onClose = false;
       _row = i;
       _col = _colAt(i, e.position);
       _clamp();
@@ -1435,6 +1589,7 @@ class VimEditorState extends State<VimEditor> {
       );
     }
     final cs = Theme.of(context).colorScheme;
+    final closes = _closeMap();
     return Focus(
       focusNode: _focus,
       onKeyEvent: _onKey,
@@ -1456,8 +1611,11 @@ class VimEditorState extends State<VimEditor> {
                       key: _viewKey,
                       controller: _scroll,
                       children: [
-                        for (var i = 0; i < _lines.length; i++)
+                        for (var i = 0; i < _lines.length; i++) ...[
                           _buildRow(i, cs),
+                          for (final h in closes[i] ?? const <int>[])
+                            _buildClose(h, cs),
+                        ],
                       ],
                     ),
                   ),
@@ -1489,8 +1647,49 @@ class VimEditorState extends State<VimEditor> {
     );
   }
 
+  // a fejléc sora végén a `{` (csak megjelenítés, a szöveghez nem tartozik)
+  Widget _headerLine(int i, TextStyle base) => Text.rich(
+        TextSpan(
+          style: base,
+          children: [
+            TextSpan(text: _lines[i]),
+            const TextSpan(text: " {"),
+          ],
+        ),
+      );
+
+  // a blokk `}`-je: a fejléc szintjén, a blokk utolsó sora alatt; nincs sorszáma
+  Widget _buildClose(int h, ColorScheme cs) {
+    final cur = _onClose && _row == h;
+    final base = GoogleFonts.inter(
+      fontSize: _fontSize,
+      height: _lineHeight,
+      color: cs.onSurface,
+    );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(width: _gutterWidth),
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.only(left: _lvl[h] * _indentStep),
+            child: Text(
+              "}",
+              style: cur
+                  ? base.copyWith(
+                      color: Colors.black,
+                      backgroundColor: kAccent,
+                    )
+                  : base,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildRow(int i, ColorScheme cs) {
-    final isCur = i == _row;
+    final isCur = i == _row && !_onClose;
     final base = GoogleFonts.inter(
       fontSize: _fontSize,
       height: _lineHeight,
@@ -1537,7 +1736,9 @@ class VimEditorState extends State<VimEditor> {
                     ? _buildDivider(divider, base, cs)
                     : isCur && !_mwFocus
                         ? _buildCursorLine(base)
-                        : Text(_lines[i], style: base),
+                        : _sec[i]
+                            ? _headerLine(i, base)
+                            : Text(_lines[i], style: base),
               ),
             ),
           ],
@@ -1669,6 +1870,7 @@ class VimEditorState extends State<VimEditor> {
           TextSpan(text: s.substring(0, col), style: base),
           WidgetSpan(alignment: PlaceholderAlignment.middle, child: cursor),
           TextSpan(text: after, style: base),
+          if (_sec[_row]) TextSpan(text: " {", style: base),
         ],
       ),
     );
