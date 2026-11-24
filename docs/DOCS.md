@@ -104,6 +104,7 @@ A szerkesztő a Ctrl- és Alt-kombinációkat továbbengedi a munkaterületnek.
 - Navigáció normálban: `j`/`k` és a nyilak egyesével végigmennek a sorokon és a `}`-ken. Insert módban a nyilak a saját blokkon belül maradnak, a `}`-re nem lépnek.
 - A `}`-n: `j`/`k` lép tovább, `o` új sort nyit a blokk után, a blokk szintjén. Más billentyű ott nem csinál semmit.
 - `J`/`K`: a sor (és a mélyebb sorai) a testvére fölé/alá kerül.
+- Jobb klikk (desktop) és hosszú nyomás (mobil): felugró lista Másolás, Kivágás, Beillesztés, Szekció elemekkel. Desktopon vizuálban a kijelölésre, egyébként az aktuális sorra hat. Mobilon az első hosszú nyomás a horgony, a következő a tartomány másik vége; a „Kijelölés törlése” elem törli. Új művelet a listához egy új elem a kódban (`_menuItems` desktopon, `_menuActions` mobilon).
 - `i` sorra: abban a blokkban szerkeszt. `i` fejlécen: a név szerkesztése.
 - `g` fejlécen: insert módba a szekció saját blokkjának első sorába.
 - Enter: a blokk tartománya bővül (ugyanaz a szint; fejléc után a tartalom első sora).

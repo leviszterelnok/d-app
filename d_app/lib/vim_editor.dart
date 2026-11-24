@@ -481,8 +481,10 @@ class VimEditorState extends State<VimEditor> {
 
   // kijelölés másolása a rendszer vágólapjára (sorok, \n-nel), értesítéssel.
   // Csak vizuálisban hívható. A belső regiszterbe nem megy.
-  void _copySystem() {
-    final text = _lines.sublist(_selFrom, _selTo + 1).join("\n");
+  void _copySystem() => _copyRange(_selFrom, _selTo);
+
+  void _copyRange(int from, int to) {
+    final text = _lines.sublist(from, to + 1).join("\n");
     Clipboard.setData(ClipboardData(text: text));
     _notify("Kimásolva a rendszer vágólapra");
   }
@@ -1072,32 +1074,65 @@ class VimEditorState extends State<VimEditor> {
         .offset;
   }
 
-  // jobb klikk: helyi menü (Másolás a kijelölésről, Beillesztés a vágólapról)
+  // A jobb klikk menü elemei. Új művelet: új elem a listában.
+  // A kijelölés: vizuálban a kijelölt sorok, egyébként az aktuális sor.
+  List<({String label, VoidCallback run})> _menuItems() {
+    final visual = _mode == _Mode.visual;
+    final from = visual ? _selFrom : _row;
+    final to = visual ? _selTo : _row;
+    return [
+      (
+        label: "Másolás",
+        run: () {
+          setState(() {
+            _copyRange(from, to);
+            if (visual) _exitVisual();
+            _clamp();
+          });
+        },
+      ),
+      (
+        label: "Kivágás",
+        run: () {
+          setState(() {
+            _copyRange(from, to);
+            if (visual) _exitVisual();
+            _deleteLines(from, to);
+            _clamp();
+          });
+        },
+      ),
+      (label: "Beillesztés", run: () => _pasteClipboard()),
+      (
+        label: "Szekció",
+        run: () {
+          setState(() {
+            if (visual) {
+              _startNameInput();
+            } else {
+              _makeSection(_row);
+            }
+          });
+        },
+      ),
+    ];
+  }
+
+  // jobb klikk: helyi menü a _menuItems listából
   Future<void> _showContextMenu(Offset pos) async {
     if (!_loaded || _cmdMode || _mqInput || _mwFocus) return;
-    final choice = await showMenu<String>(
+    final items = _menuItems();
+    final choice = await showMenu<int>(
       context: context,
       position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
       items: [
-        PopupMenuItem(
-          value: "copy",
-          enabled: _mode == _Mode.visual,
-          child: const Text("Másolás"),
-        ),
-        const PopupMenuItem(value: "paste", child: Text("Beillesztés")),
+        for (var k = 0; k < items.length; k++)
+          PopupMenuItem(value: k, child: Text(items[k].label)),
       ],
     );
     if (!mounted) return;
     _focus.requestFocus();
-    if (choice == "copy") {
-      setState(() {
-        _copySystem();
-        _exitVisual();
-        _clamp();
-      });
-    } else if (choice == "paste") {
-      _pasteClipboard();
-    }
+    if (choice != null) items[choice].run();
   }
 
   void _onPointerDown(PointerDownEvent e) {

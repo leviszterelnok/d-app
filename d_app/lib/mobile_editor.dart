@@ -2,6 +2,7 @@ import "dart:async";
 import "dart:convert";
 
 import "package:flutter/material.dart";
+import "package:flutter/services.dart";
 
 import "cloud/drive_client.dart";
 import "config.dart";
@@ -26,6 +27,15 @@ const String _sentinel = "\u200B"; // a sor eleji láthatatlan jelölő
 int _clampInt(int v, int lo, int hi) => v < lo ? lo : (v > hi ? hi : v);
 
 // vázlat (QTask): név és alap szöveg
+// felugró lista eleme
+class _MenuAct {
+  const _MenuAct(this.icon, this.label, this.run);
+
+  final IconData icon;
+  final String label;
+  final Future<void> Function() run;
+}
+
 class _MqItem {
   const _MqItem(this.name, this.base);
 
@@ -108,7 +118,12 @@ class _MobileEditorState extends State<MobileEditor>
   final Map<int, FocusNode> _rowFocus = {};
   final Map<int, GlobalKey> _rowKey = {};
   int? _focusId;
-  int? _markId;
+  int? _markId; // a jelölés horgonya
+  int? _endId; // a tartomány másik vége (a legutóbbi hosszú nyomás)
+  List<String> _regLines = []; // belső vágólap: sorok, szerkezettel
+  List<bool> _regSec = [];
+  List<int> _regLvl = [];
+  String _regText = ""; // a belső vágólap szövege (a rendszerével való egyezéshez)
   final FocusNode _addFocus = FocusNode();
   final TextEditingController _addCtrl = TextEditingController();
   final ScrollController _scroll = ScrollController();
@@ -463,9 +478,198 @@ class _MobileEditorState extends State<MobileEditor>
     _focusAt(_ids[prev], caret);
   }
 
-  // A soron hosszan nyomva: jelölés (szekcióba mozgatáshoz)
-  void _toggleMark(int id) {
-    setState(() => _markId = _markId == id ? null : id);
+  // ---- kijelölés és a felugró lista (hosszú nyomás) ----
+
+  // Hosszú nyomás: az első nyomott sor lesz a jelölés (horgony), a következő hosszú nyomás
+  // a tartomány másik vége. A lista a tartományra hat (jelölés nélkül az aktuális sorra).
+  void _onLongPress(int id) {
+    if (_markId == id) {
+      _clearRange();
+      return;
+    }
+    setState(() {
+      _markId ??= id;
+      _endId = id;
+    });
+    _showMenu();
+  }
+
+  void _clearRange() {
+    if (_markId == null && _endId == null) return;
+    setState(() {
+      _markId = null;
+      _endId = null;
+    });
+  }
+
+  // a jelölt tartomány sorindexei (zárt intervallum); nincs jelölés: null
+  ({int from, int to})? _rangeIdx() {
+    final m = _markId == null ? -1 : _idxOf(_markId!);
+    final e = _endId == null ? -1 : _idxOf(_endId!);
+    if (m < 0 || e < 0) return null;
+    return (from: m < e ? m : e, to: m < e ? e : m);
+  }
+
+  // a tartomány, ha van; különben az aktuális sor
+  ({int from, int to})? _rangeOrFocus() {
+    final r = _rangeIdx();
+    if (r != null) return r;
+    final fid = _focusId;
+    final cur = fid == null ? -1 : _idxOf(fid);
+    if (cur < 0) return null;
+    return (from: cur, to: cur);
+  }
+
+  // A felugró lista elemei. Új művelet: új elem itt.
+  List<_MenuAct> _menuActions(({int from, int to}) r) => [
+        _MenuAct(Icons.content_copy, "Másolás", () => _copyRange(r)),
+        _MenuAct(Icons.content_cut, "Kivágás", () => _cutRange(r)),
+        _MenuAct(Icons.content_paste, "Beillesztés", _pasteAfterFocus),
+        _MenuAct(Icons.title, "Szekció", () => _sectionFromRange(r)),
+        if (_markId != null)
+          _MenuAct(Icons.close, "Kijelölés törlése", () async => _clearRange()),
+      ];
+
+  Future<void> _showMenu() async {
+    final r = _rangeOrFocus();
+    if (r == null || !mounted) return;
+    final acts = _menuActions(r);
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final a in acts)
+              ListTile(
+                leading: Icon(a.icon),
+                title: Text(a.label),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _clearRange();
+                  a.run();
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // másolás: a sorok a belső vágólapra (szerkezettel) és a rendszer vágólapra (szöveg)
+  Future<void> _copyRange(({int from, int to}) r) async {
+    final lines = _metaLines.sublist(r.from, r.to + 1);
+    _regLines = lines;
+    _regSec = _metaSec.sublist(r.from, r.to + 1);
+    _regLvl = _metaLvl.sublist(r.from, r.to + 1);
+    _regText = lines.join("\n");
+    await Clipboard.setData(ClipboardData(text: _regText));
+    _notify("Másolva: ${lines.length} sor");
+  }
+
+  Future<void> _cutRange(({int from, int to}) r) async {
+    await _copyRange(r);
+    if (!mounted) return;
+    _pushUndo();
+    _removeRows(r.from, r.to);
+    if (_ids.isEmpty) _insertRow(0, "", false, 0);
+    final at = r.from < _ids.length ? r.from : _ids.length - 1;
+    _commit();
+    _focusAt(_ids[at], 0);
+  }
+
+  // beillesztés a fókuszált sor alá; a belső vágólap szerkezetét megőrzi, ha a szöveg egyezik
+  Future<void> _pasteAfterFocus() async {
+    final fid = _focusId;
+    var cur = fid == null ? -1 : _idxOf(fid);
+    if (cur < 0) cur = _ids.length - 1;
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? "";
+    if (!mounted || text.isEmpty) {
+      _notify("A vágólap üres");
+      return;
+    }
+    final useReg = _regLines.isNotEmpty && text == _regText;
+    final lines =
+        useReg ? _regLines : text.replaceAll("\r\n", "\n").split("\n");
+    var minL = 0;
+    if (useReg) {
+      minL = _regLvl.first;
+      for (final l in _regLvl) {
+        if (l < minL) minL = l;
+      }
+    }
+    final base = _metaLvl[cur] + (_metaSec[cur] ? 1 : 0);
+    _pushUndo();
+    for (var k = 0; k < lines.length; k++) {
+      _insertRow(
+        cur + 1 + k,
+        lines[k],
+        useReg && _regSec[k],
+        useReg ? _regLvl[k] - minL + base : base,
+      );
+    }
+    _normalizeMeta();
+    final last = cur + lines.length;
+    _commit();
+    _focusAt(_ids[last], _metaLines[last].length);
+  }
+
+  // a szintek a sor fölötti sor alapján (fejléc után eggyel beljebb a legfeljebb)
+  void _normalizeMeta() {
+    if (_metaLvl.isEmpty) return;
+    if (_metaLvl[0] != 0) _metaLvl[0] = 0;
+    for (var i = 1; i < _metaLvl.length; i++) {
+      if (_metaLvl[i] < 0) _metaLvl[i] = 0;
+      final cap = _metaLvl[i - 1] + (_metaSec[i - 1] ? 1 : 0);
+      if (_metaLvl[i] > cap) _metaLvl[i] = cap;
+    }
+  }
+
+  // Szekció: egy sor esetén a sor lesz a fejléc; tartománynál név kérése, a sorok a tartalom.
+  Future<void> _sectionFromRange(({int from, int to}) r) async {
+    final from = r.from;
+    final to = r.to;
+    if (from == to) {
+      if (_metaLines[from].trim().isEmpty) {
+        _notify("Üres sorból nem lehet szekció");
+        return;
+      }
+      if (_metaSec[from]) {
+        _notify("Ez már szekció");
+        return;
+      }
+      _pushUndo();
+      _metaSec[from] = true;
+      _insertRow(from + 1, "", false, _metaLvl[from] + 1);
+      _commit();
+      _focusAt(_ids[from + 1], 0);
+      return;
+    }
+    final name = await _askName();
+    if (name == null || name.isEmpty || !mounted) return;
+    _pushUndo();
+    final d = _metaLvl[from];
+    var minL = d;
+    for (var i = from; i <= to; i++) {
+      if (_metaLvl[i] < minL) minL = _metaLvl[i];
+    }
+    final texts = _metaLines.sublist(from, to + 1);
+    final secs = _metaSec.sublist(from, to + 1);
+    final lvls = _metaLvl.sublist(from, to + 1);
+    _removeRows(from, to);
+    _insertRow(from, name, true, d);
+    for (var k = 0; k < texts.length; k++) {
+      _insertRow(from + 1 + k, texts[k], secs[k], lvls[k] - minL + d + 1);
+    }
+    _commit();
+    _focusAt(_ids[from], name.length);
+  }
+
+  // eszköztár: a Szekció gomb a tartományra vagy az aktuális sorra
+  Future<void> _sectionButton() async {
+    final r = _rangeOrFocus();
+    if (r == null) return;
+    await _sectionFromRange(r);
   }
 
   // ---- QTask panel ----
@@ -558,53 +762,6 @@ class _MobileEditorState extends State<MobileEditor>
     });
     _commit();
     _focusAt(_ids[head], item.base.length);
-  }
-
-  // Szekció gomb: jelölt sor nélkül az aktuális sor lesz a fejléc, a kurzor az új tartalmi sorba.
-  // Jelölt sorral a jelölt és az aktuális sor közti sorok (mozgatva) az új szekció tartalma lesznek.
-  Future<void> _sectionButton() async {
-    final fid = _focusId;
-    if (fid == null || _idxOf(fid) < 0) return;
-    final cur = _idxOf(fid);
-    final mk = _markId == null ? -1 : _idxOf(_markId!);
-    if (mk < 0 || mk == cur) {
-      if (_metaLines[cur].trim().isEmpty) {
-        _notify("Üres sorból nem lehet szekció");
-        return;
-      }
-      if (_metaSec[cur]) {
-        _notify("Ez már szekció");
-        return;
-      }
-      _pushUndo();
-      _metaSec[cur] = true;
-      _insertRow(cur + 1, "", false, _metaLvl[cur] + 1);
-      _markId = null;
-      _commit();
-      _focusAt(_ids[cur + 1], 0);
-      return;
-    }
-    final from = cur < mk ? cur : mk;
-    final to = cur < mk ? mk : cur;
-    final name = await _askName();
-    if (name == null || name.isEmpty || !mounted) return;
-    _pushUndo();
-    final d = _metaLvl[from];
-    var minL = d;
-    for (var i = from; i <= to; i++) {
-      if (_metaLvl[i] < minL) minL = _metaLvl[i];
-    }
-    final texts = _metaLines.sublist(from, to + 1);
-    final secs = _metaSec.sublist(from, to + 1);
-    final lvls = _metaLvl.sublist(from, to + 1);
-    _removeRows(from, to);
-    _insertRow(from, name, true, d);
-    for (var k = 0; k < texts.length; k++) {
-      _insertRow(from + 1 + k, texts[k], secs[k], lvls[k] - minL + d + 1);
-    }
-    _markId = null;
-    _commit();
-    _focusAt(_ids[from], name.length);
   }
 
   Future<String?> _askName() {
@@ -724,16 +881,17 @@ class _MobileEditorState extends State<MobileEditor>
   // a szöveg és a kódkeretek egy rétegben: a TextPainter ugyanazt méri, mint a mező
   // A sorok egymás alatt: minden sor külön szövegmező, a szint a bal margó (12 px × szint).
   Widget _buildEditor(ColorScheme cs) {
+    final rng = _rangeIdx();
     return Padding(
       padding: const EdgeInsets.only(bottom: 120),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [for (var i = 0; i < _ids.length; i++) _buildRow(i, cs)],
+        children: [for (var i = 0; i < _ids.length; i++) _buildRow(i, cs, rng)],
       ),
     );
   }
 
-  Widget _buildRow(int i, ColorScheme cs) {
+  Widget _buildRow(int i, ColorScheme cs, ({int from, int to})? rng) {
     final id = _ids[i];
     final ctrl = _rowCtrl.putIfAbsent(
       id,
@@ -745,9 +903,11 @@ class _MobileEditorState extends State<MobileEditor>
     return GestureDetector(
       key: key,
       behavior: HitTestBehavior.translucent,
-      onLongPress: () => _toggleMark(id),
+      onLongPress: () => _onLongPress(id),
       child: Container(
-        color: _markId == id ? cs.primaryContainer : null,
+        color: rng != null && i >= rng.from && i <= rng.to
+            ? cs.primaryContainer
+            : null,
         padding: EdgeInsets.fromLTRB(
           _textLeft + _metaLvl[i] * _indentStep,
           sec ? _textTop + 6 : _textTop,
