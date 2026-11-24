@@ -1,0 +1,1617 @@
+import "dart:async";
+import "dart:convert";
+import "dart:io";
+
+import "package:flutter/gestures.dart";
+import "package:flutter/material.dart";
+import "package:flutter/services.dart";
+import "package:google_fonts/google_fonts.dart";
+
+import "cloud/drive_client.dart";
+import "config.dart";
+import "storage_paths.dart";
+import "widgets/copyable_error.dart";
+
+const _journalPath = kJournalPath;
+const _qtaskPath = kQtaskPath;
+
+enum _Mode { normal, insert, visual }
+
+// mq vázlat: szekciónév és alap szöveg
+class _MqItem {
+  const _MqItem(this.name, this.base);
+
+  final String name;
+  final String base;
+}
+
+// bal felső értesítés, 1.5 mp-ig látszik
+class _Note {
+  const _Note(this.id, this.text);
+
+  final int id;
+  final String text;
+}
+
+class VimEditor extends StatefulWidget {
+  const VimEditor({
+    super.key,
+    required this.drive,
+    this.focus,
+    this.onChanged,
+    this.passKeys,
+  });
+
+  final DriveClient drive;
+  // a munkaterület adja a fókuszt (asztal); nélküle saját fókusz van
+  final FocusNode? focus;
+  // állapotváltozás után hívódik (a munkaterület a globális vim-sávot frissíti)
+  final VoidCallback? onChanged;
+  // igaz esetén a billentyű a munkaterülethez megy (pl. Ctrl+W után)
+  final bool Function()? passKeys;
+
+  @override
+  State<VimEditor> createState() => VimEditorState();
+}
+
+class VimEditorState extends State<VimEditor> {
+  static const double _fontSize = 16;
+  static const double _lineHeight = 1.5;
+  static const double _gutterWidth = 48;
+
+  late final FocusNode _focus = widget.focus ?? FocusNode();
+  final List<GlobalKey> _rowKeys = []; // soronkénti kulcs, görgetéshez
+  final ScrollController _scroll = ScrollController(); // scrolloff-hoz
+  final GlobalKey _viewKey = GlobalKey(); // a görgethető nézet, a mérése miatt
+
+  List<String> _lines = [""];
+  List<bool> _sec = [false]; // szekció-jelölő soronként, a szövegen kívül
+  int _row = 0;
+  int _col = 0;
+  _Mode _mode = _Mode.normal;
+  String _pending = "";
+  String _count = ""; // darabszám a parancs előtt (pl. 10h)
+  int _pendingN = 1; // a függőben lévő parancs (d/y) darabszáma
+  int? _anchor; // vizuális módban a kijelölés kezdősora
+  List<String> _register = [];
+  List<bool> _regSec = [];
+  int? _pressRow; // egérrel lenyomott sor (húzáshoz), null ha nincs lenyomva
+  bool _pressDrag = false; // volt-e húzás a lenyomás óta
+
+  // mq / mw / értesítések
+  final List<_MqItem> _mq = []; // a legrégebbi van elöl
+  bool _mqInput = false; // mq beviteli mód
+  String _mqBuf = "";
+  int _mqPos = 0; // a kurzor helye a beírt szövegben
+  bool _mwOpen = false; // mw ablak látszik
+  bool _mwFocus = false; // a kurzor az mw-ben van (a szöveg kurzora ilyenkor rejtve)
+  int _mwSel = 0; // kijelölt elem a megjelenítési sorrendben (0 = legfrissebb)
+  final GlobalKey _mwKey = GlobalKey(); // kijelölt mw elem, görgetéshez
+  final GlobalKey _mwPanelKey = GlobalKey(); // a mw panel, a mérése miatt
+  Set<int> _narrowRows = {}; // a panel alá eső sorok, ezek előbb törnek
+  final List<_Note> _notes = [];
+  int _noteId = 0;
+
+  // perzisztencia: betöltés után mentünk, betöltési hiba esetén soha
+  bool _loaded = false;
+  String? _loadError;
+  String? _saveError; // utolsó mentési hiba, amíg nincs sikeres mentés
+  Timer? _saveTimer;
+  Future<bool> _saveChain = Future.value(true); // a mentések sorban futnak
+  String _savedJournal = "";
+  String _savedQt = "";
+
+  // parancssor (":"), a státuszsorban jelenik meg
+  bool _cmdMode = false;
+  String _cmdBuf = "";
+  // hibás parancs: a státuszsor bal oldalán látszik, új parancs kezdésekor törlődik
+  String? _cmdError;
+  // :wa számláló (appdata/wa.bin). null, amíg nincs betöltve, így nem írjuk felül.
+  int? _waCount;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _loadWa();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _saveTimer?.cancel();
+    if (_loaded) _save(); // kilépéskor az utolsó változást is elmentjük
+    if (widget.focus == null) _focus.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  // ---- állapot segédek ----
+
+  int get _maxCol {
+    final len = _lines[_row].length;
+    if (_mode == _Mode.insert) return len;
+    return len == 0 ? 0 : len - 1;
+  }
+
+  void _clamp() {
+    _row = _row.clamp(0, _lines.length - 1);
+    _col = _col.clamp(0, _maxCol);
+  }
+
+  void _enterInsert([int? col]) {
+    _mode = _Mode.insert;
+    if (col != null) _col = col;
+  }
+
+  void _enterNormal() {
+    _mode = _Mode.normal;
+    _pending = "";
+    if (_col > 0) _col--;
+  }
+
+  // ---- szerkesztés ----
+
+  void _insertText(String t) {
+    final s = _lines[_row];
+    _lines[_row] = s.substring(0, _col) + t + s.substring(_col);
+    _col += t.length;
+  }
+
+  void _newline() {
+    final s = _lines[_row];
+    _lines[_row] = s.substring(0, _col);
+    _insertLine(_row + 1, s.substring(_col));
+    _row++;
+    _col = 0;
+  }
+
+  void _backspace() {
+    if (_col > 0) {
+      final s = _lines[_row];
+      _lines[_row] = s.substring(0, _col - 1) + s.substring(_col);
+      _col--;
+    } else if (_row > 0) {
+      final prev = _lines[_row - 1];
+      _lines[_row - 1] = prev + _lines[_row];
+      _removeLines(_row, _row);
+      _row--;
+      _col = prev.length;
+    }
+  }
+
+  void _deleteChar() {
+    final s = _lines[_row];
+    if (s.isEmpty) return;
+    _lines[_row] = s.substring(0, _col) + s.substring(_col + 1);
+  }
+
+  void _deleteLines(int from, int to) {
+    _register = _lines.sublist(from, to + 1);
+    _regSec = _sec.sublist(from, to + 1);
+    _removeLines(from, to);
+    if (_lines.isEmpty) _insertLine(0, "");
+    _row = from;
+    _col = 0;
+  }
+
+  void _yankLines(int from, int to) {
+    _register = _lines.sublist(from, to + 1);
+    _regSec = _sec.sublist(from, to + 1);
+  }
+
+  // kijelölés másolása a rendszer vágólapjára (sorok, \n-nel), értesítéssel.
+  // Csak vizuálisban hívható. A belső regiszterbe nem megy.
+  void _copySystem() {
+    final text = _lines.sublist(_selFrom, _selTo + 1).join("\n");
+    Clipboard.setData(ClipboardData(text: text));
+    _notify("Kimásolva a rendszer vágólapra");
+  }
+
+  // vágólap szövege sorokra bontva (a végi sortörés nem számít új sornak)
+  List<String> _clipLines(String t) {
+    var s = t.replaceAll("\r\n", "\n");
+    if (s.endsWith("\n")) s = s.substring(0, s.length - 1);
+    return s.split("\n");
+  }
+
+  // sorok beszúrása az `at` helyre, a kurzor az első beszúrt sorra kerül
+  void _pasteLines(List<String> ls, int at) {
+    for (var i = 0; i < ls.length; i++) {
+      _insertLine(at + i, ls[i]);
+    }
+    _row = at;
+    _col = 0;
+  }
+
+  // INSERT módban: a kurzornál szúrja be; több sornál a kurzor utáni rész az utolsó sorhoz kerül
+  void _insertClipText(List<String> ls) {
+    if (ls.length == 1) {
+      _insertText(ls.first);
+      return;
+    }
+    final s = _lines[_row];
+    final head = s.substring(0, _col);
+    final tail = s.substring(_col);
+    _lines[_row] = head + ls.first;
+    for (var i = 1; i < ls.length; i++) {
+      final last = i == ls.length - 1;
+      _insertLine(_row + i, last ? ls[i] + tail : ls[i]);
+    }
+    _row += ls.length - 1;
+    _col = ls.last.length;
+  }
+
+  // Ctrl+V: a vágólap beillesztése. INSERT: a kurzornál; VISUAL: a kijelölés helyére;
+  // NORMAL: a sor alá. Az aszinkron olvasás után alkalmazza a változást.
+  Future<void> _pasteClipboard() async {
+    final t = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    if (t == null || t.isEmpty || !mounted || !_loaded) return;
+    setState(() {
+      final ls = _clipLines(t);
+      if (_mode == _Mode.insert) {
+        _insertClipText(ls);
+      } else if (_mode == _Mode.visual) {
+        final from = _selFrom;
+        _removeLines(_selFrom, _selTo);
+        _exitVisual();
+        _pasteLines(ls, from);
+      } else {
+        _pasteLines(ls, _row + 1);
+      }
+      _clamp();
+      _syncSections();
+    });
+    _ensureVisible();
+    _scheduleSave();
+    widget.onChanged?.call();
+  }
+
+  void _paste(int at) {
+    if (_register.isEmpty) return;
+    for (var i = 0; i < _register.length; i++) {
+      _insertLine(at + i, _register[i], _regSec[i]);
+    }
+    _row = at;
+    _col = 0;
+  }
+
+  int _firstNonBlank() {
+    final s = _lines[_row];
+    var c = 0;
+    while (c < s.length && _isSpace(s[c])) {
+      c++;
+    }
+    return c < s.length ? c : 0;
+  }
+
+  // vizuális mód kijelölés-tartománya (csak vizuálisban hívható)
+  int get _selFrom => _anchor! < _row ? _anchor! : _row;
+  int get _selTo => _anchor! > _row ? _anchor! : _row;
+
+  void _exitVisual() {
+    _mode = _Mode.normal;
+    _anchor = null;
+  }
+
+  // ---- sorok: szöveg és szekció-jelölő párhuzamosan ----
+  // Minden sorváltozás ezeken megy, hogy a két lista hossza egyezzen.
+
+  void _insertLine(int at, String text, [bool sec = false]) {
+    _lines.insert(at, text);
+    _sec.insert(at, sec);
+  }
+
+  void _removeLines(int from, int to) {
+    _lines.removeRange(from, to + 1);
+    _sec.removeRange(from, to + 1);
+  }
+
+  // üres sorból nem lehet szekció: ha a sor kiürül, a jelölés megszűnik
+  void _syncSections() {
+    for (var i = 0; i < _lines.length; i++) {
+      if (_lines[i].isEmpty) _sec[i] = false;
+    }
+  }
+
+  // ---- szó mozgás (csak soron belül) ----
+
+  bool _isSpace(String c) => c == " " || c == "\t";
+
+  void _wordForward() {
+    final s = _lines[_row];
+    var c = _col;
+    while (c < s.length && !_isSpace(s[c])) {
+      c++;
+    }
+    while (c < s.length && _isSpace(s[c])) {
+      c++;
+    }
+    _col = c;
+  }
+
+  void _wordBack() {
+    final s = _lines[_row];
+    var c = _col - 1;
+    while (c > 0 && _isSpace(s[c])) {
+      c--;
+    }
+    while (c > 0 && !_isSpace(s[c - 1])) {
+      c--;
+    }
+    _col = c < 0 ? 0 : c;
+  }
+
+  // ---- billentyű kezelés ----
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    final hk = HardwareKeyboard.instance;
+    if (widget.passKeys?.call() ?? false) return KeyEventResult.ignored;
+    // Ctrl+C / Ctrl+V: a szerkesztő vágólapja. Visualban a Ctrl+C másol, a többi Ctrl-kombináció a munkaterületé.
+    if (hk.isControlPressed && !hk.isAltPressed && _isClipboardKey(event)) {
+      if (!_loaded || _cmdMode || _mqInput || _mwFocus) return KeyEventResult.ignored;
+      final copy = event.logicalKey == LogicalKeyboardKey.keyC;
+      if (copy && _mode != _Mode.visual) return KeyEventResult.ignored;
+      if (copy) {
+        setState(() {
+          _copySystem();
+          _exitVisual();
+          _clamp();
+        });
+      } else {
+        _pasteClipboard();
+      }
+      return KeyEventResult.handled;
+    }
+    // Alt és Ctrl kombinációk a munkaterületé (lapok, ablakok, választó)
+    if (hk.isAltPressed || hk.isControlPressed) return KeyEventResult.ignored;
+    if (!_loaded) return KeyEventResult.handled; // betöltés előtt nem írunk
+    setState(() {
+      if (_cmdMode) {
+        _handleCmd(event);
+      } else if (_mqInput) {
+        _handleMq(event);
+      } else if (_mwFocus) {
+        _handleMw(event);
+      } else {
+        switch (_mode) {
+          case _Mode.insert:
+            _handleInsert(event);
+          case _Mode.visual:
+            _handleVisual(event);
+          case _Mode.normal:
+            _handleNormal(event);
+        }
+      }
+      _clamp();
+      _syncSections();
+    });
+    _ensureVisible();
+    _scheduleSave();
+    widget.onChanged?.call();
+    return KeyEventResult.handled;
+  }
+
+  bool _isClipboardKey(KeyEvent event) =>
+      event.logicalKey == LogicalKeyboardKey.keyC ||
+      event.logicalKey == LogicalKeyboardKey.keyV;
+
+  void _handleInsert(KeyEvent event) {
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      _enterNormal();
+    } else if (key == LogicalKeyboardKey.backspace) {
+      _backspace();
+    } else if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      _newline();
+    } else if (key == LogicalKeyboardKey.arrowLeft) {
+      _col--;
+    } else if (key == LogicalKeyboardKey.arrowRight) {
+      _col++;
+    } else if (key == LogicalKeyboardKey.arrowUp) {
+      _row--;
+    } else if (key == LogicalKeyboardKey.arrowDown) {
+      _row++;
+    } else {
+      final ch = event.character;
+      if (ch != null && ch.isNotEmpty && ch.codeUnitAt(0) >= 0x20) {
+        _insertText(ch);
+      }
+    }
+  }
+
+  void _handleNormal(KeyEvent event) {
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      _col--;
+      return;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      _col++;
+      return;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _row--;
+      return;
+    }
+    if (key == LogicalKeyboardKey.arrowDown) {
+      _row++;
+      return;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      _pending = "";
+      _count = "";
+      return;
+    }
+
+    final ch = event.character;
+    if (ch == null || ch.isEmpty) return;
+
+    // darabszám: 10h, 3j, 5dd ...
+    if (_pending.isEmpty &&
+        RegExp(r"^[0-9]$").hasMatch(ch) &&
+        !(ch == "0" && _count.isEmpty)) {
+      _count += ch;
+      return;
+    }
+    final given = _count.isNotEmpty;
+    final n = int.tryParse(_count) ?? 1;
+    _count = "";
+
+    // kétkarakteres parancsok: dd, yy
+    if (_pending.isNotEmpty) {
+      final p = _pending;
+      final last = (_row + _pendingN - 1).clamp(0, _lines.length - 1);
+      _pending = "";
+      if (p == "d" && ch == "d") _deleteLines(_row, last);
+      if (p == "y" && ch == "y") _yankLines(_row, last);
+      if (p == "m" && ch == "s") _makeSection(_row);
+      if (p == "m" && ch == "q") _startMq();
+      if (p == "m" && ch == "w") _toggleMw();
+      if (p == "c" && ch == "v") _pasteClipboard();
+      // SZÍNEK: ideiglenesen kikapcsolva
+      // if (p == "c" && ch == "w") _wrap("</c>", "");
+      // if (p == "c" && colorKeys.containsKey(ch)) {
+      //   _wrap("<c:${colorKeys[ch]}>", "");
+      // }
+      return;
+    }
+
+    switch (ch) {
+      case ":":
+        _cmdMode = true;
+        _cmdBuf = "";
+        _cmdError = null;
+        break;
+      case "h":
+        _col -= n;
+        break;
+      case "l":
+        _col += n;
+        break;
+      case "j":
+        _row += n;
+        break;
+      case "k":
+        _row -= n;
+        break;
+      case "0":
+        _col = 0;
+        break;
+      case "\$":
+        _col = _lines[_row].length;
+        break;
+      case "w":
+        for (var i = 0; i < n; i++) {
+          _wordForward();
+        }
+        break;
+      case "b":
+        for (var i = 0; i < n; i++) {
+          _wordBack();
+        }
+        break;
+      case "G":
+        _row = given ? n - 1 : _lines.length - 1;
+        break;
+      case "x":
+        for (var i = 0; i < n; i++) {
+          _deleteChar();
+          _clamp();
+        }
+        break;
+      case "_":
+        _col = _firstNonBlank();
+        break;
+      case "d":
+        _pending = "d";
+        _pendingN = n;
+        break;
+      case "y":
+        _pending = "y";
+        _pendingN = n;
+        break;
+      case "m":
+        _pending = "m"; // ms: szekció, mc: kódblokk, mq: vázlat, mw: vázlatlista
+        break;
+      case "c": // cv: beillesztés a rendszer vágólapjáról (vizuálban: c a kijelölést másolja)
+        _pending = "c";
+        break;
+      case "p":
+        _paste(_row + 1);
+        break;
+      case "P":
+        _paste(_row);
+        break;
+      case "v":
+        _mode = _Mode.visual;
+        _anchor = _row;
+        break;
+      case "i":
+        _enterInsert();
+        break;
+      case "a":
+        _enterInsert(_col + 1);
+        break;
+      case "A":
+        _enterInsert(_lines[_row].length);
+        break;
+      case "I":
+        _enterInsert(0);
+        break;
+      case "o":
+        _insertLine(_row + 1, "");
+        _row++;
+        _col = 0;
+        _enterInsert();
+        break;
+      case "O":
+        _insertLine(_row, "");
+        _col = 0;
+        _enterInsert();
+        break;
+    }
+  }
+
+  // ---- beszúrás segédek (ms: szakasz, mc: kódblokk) ----
+
+  // SZÍNEK: ideiglenesen kikapcsolva, nincs használva
+  // void _wrap(String before, String after) {
+  //   final s = _lines[_row];
+  //   _lines[_row] = s.substring(0, _col) + before + after + s.substring(_col);
+  //   _col += before.length;
+  //   _mode = _Mode.insert;
+  // }
+
+  void _handleVisual(KeyEvent event) {
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      _exitVisual();
+      return;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _row--;
+      return;
+    }
+    if (key == LogicalKeyboardKey.arrowDown) {
+      _row++;
+      return;
+    }
+
+    final ch = event.character;
+    if (ch == null || ch.isEmpty) return;
+
+    switch (ch) {
+      case "j":
+        _row++;
+        break;
+      case "k":
+        _row--;
+        break;
+      case "y":
+        _yankLines(_selFrom, _selTo);
+        _exitVisual();
+        break;
+      case "c": // rendszer vágólapra másol
+        _copySystem();
+        _exitVisual();
+        break;
+      case "d":
+        _deleteLines(_selFrom, _selTo);
+        _exitVisual();
+        break;
+      case "v":
+        _exitVisual();
+        break;
+    }
+  }
+
+  GlobalKey _keyFor(int i) {
+    while (_rowKeys.length <= i) {
+      _rowKeys.add(GlobalKey());
+    }
+    return _rowKeys[i];
+  }
+
+  // ---- egér: kattintás a sorra, húzás = vizuális (sor) kijelölés ----
+
+  // a képernyőpont alatti sor indexe, null ha egyik sor alatt sincs
+  int? _rowAt(Offset global) {
+    for (var i = 0; i < _lines.length; i++) {
+      final rb = _keyFor(i).currentContext?.findRenderObject();
+      if (rb is! RenderBox || !rb.hasSize) continue;
+      final top = rb.localToGlobal(Offset.zero).dy;
+      if (global.dy >= top && global.dy < top + rb.size.height) return i;
+    }
+    return null;
+  }
+
+  // a képernyőpont alatti karakter oszlopa a sorban (a sor szövegét a sor kirajzolásához mérjük)
+  int _colAt(int i, Offset global) {
+    final rb = _keyFor(i).currentContext!.findRenderObject()! as RenderBox;
+    final origin = rb.localToGlobal(Offset.zero);
+    final x = global.dx - origin.dx - _gutterWidth;
+    final y = global.dy - origin.dy;
+    final sec = _sec[i];
+    final textW = rb.size.width - _gutterWidth;
+    final tp = TextPainter(
+      text: TextSpan(
+        text: _lines[i],
+        style: GoogleFonts.inter(
+          fontSize: sec ? _fontSize * 1.5 : _fontSize,
+          height: _lineHeight,
+          fontWeight: sec ? FontWeight.w700 : FontWeight.w400,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: textW < 1 ? 1.0 : textW);
+    return tp
+        .getPositionForOffset(Offset(x < 0 ? 0.0 : x, y < 0 ? 0.0 : y))
+        .offset;
+  }
+
+  // jobb klikk: helyi menü (Másolás a kijelölésről, Beillesztés a vágólapról)
+  Future<void> _showContextMenu(Offset pos) async {
+    if (!_loaded || _cmdMode || _mqInput || _mwFocus) return;
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(pos.dx, pos.dy, pos.dx, pos.dy),
+      items: [
+        PopupMenuItem(
+          value: "copy",
+          enabled: _mode == _Mode.visual,
+          child: const Text("Másolás"),
+        ),
+        const PopupMenuItem(value: "paste", child: Text("Beillesztés")),
+      ],
+    );
+    if (!mounted) return;
+    _focus.requestFocus();
+    if (choice == "copy") {
+      setState(() {
+        _copySystem();
+        _exitVisual();
+        _clamp();
+      });
+    } else if (choice == "paste") {
+      _pasteClipboard();
+    }
+  }
+
+  void _onPointerDown(PointerDownEvent e) {
+    if (e.buttons & kSecondaryButton != 0) {
+      _showContextMenu(e.position);
+      return;
+    }
+    if (e.buttons & kPrimaryButton == 0) return;
+    if (!_loaded || _cmdMode || _mqInput || _mwFocus) return;
+    final i = _rowAt(e.position);
+    if (i == null) return;
+    _focus.requestFocus();
+    setState(() {
+      _pressRow = i;
+      _pressDrag = false;
+      if (_mode == _Mode.visual) _exitVisual();
+      _row = i;
+      _col = _colAt(i, e.position);
+      _clamp();
+    });
+  }
+
+  void _onPointerMove(PointerMoveEvent e) {
+    if (_pressRow == null || e.buttons & kPrimaryButton == 0) return;
+    final i = _rowAt(e.position);
+    if (i == null) return;
+    // ugyanabba a sorba húzva nincs kijelölés
+    if (!_pressDrag && i == _pressRow) return;
+    setState(() {
+      _pressDrag = true;
+      if (_mode != _Mode.visual) {
+        _mode = _Mode.visual;
+        _anchor = _pressRow;
+      }
+      _row = i;
+      _clamp();
+    });
+    _ensureVisible();
+  }
+
+  void _endPress() {
+    _pressRow = null;
+    _pressDrag = false;
+  }
+
+  // scrolloff = 5: a kurzortól 5 sorral fölfelé és lefelé is látszania kell a sornak
+  // a panel fölötti (átfedő) sorok jobb széle a panel előtt végződik
+  void _updateNarrowRows([int depth = 0]) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final next = <int>{};
+      final panel = _mwPanelKey.currentContext?.findRenderObject();
+      if (_mwOpen && panel is RenderBox && panel.hasSize) {
+        // csak az alap (kPanelBaseRows sornyi) rész alá eső sorok törnek,
+        // a panel felfelé növesztett része nem
+        final baseTop = panel.localToGlobal(Offset.zero).dy +
+            panel.size.height -
+            kPanelBaseRows * 28.0 -
+            12;
+        for (var i = 0; i < _lines.length; i++) {
+          final rb = _keyFor(i).currentContext?.findRenderObject();
+          if (rb is! RenderBox || !rb.hasSize) continue;
+          final y = rb.localToGlobal(Offset.zero).dy;
+          if (y + rb.size.height > baseTop) next.add(i);
+        }
+      }
+      final changed = next.length != _narrowRows.length ||
+          !next.every(_narrowRows.contains);
+      if (changed) {
+        setState(() => _narrowRows = next);
+        if (depth < 3) _updateNarrowRows(depth + 1);
+      }
+    });
+  }
+
+  void _ensureVisible() {
+    _updateNarrowRows();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollToMargin();
+      final mctx = _mwKey.currentContext;
+      if (_mwFocus && mctx != null) {
+        Scrollable.ensureVisible(mctx, duration: Duration.zero);
+      }
+    });
+  }
+
+  // scrolloff: a kurzortól 5 sornak látszania kell felül és alul is (ahol van sor).
+  // A nézet csak akkor mozog, ha a határsor kilógna; a kurzor mozgása iránya nem számít.
+  void _scrollToMargin() {
+    const margin = 5;
+    if (!_scroll.hasClients) return;
+    final view = _viewKey.currentContext?.findRenderObject();
+    if (view is! RenderBox || !view.hasSize) return;
+    final viewTop = view.localToGlobal(Offset.zero).dy;
+    final viewBottom = viewTop + view.size.height;
+
+    RenderBox? boxAt(int i) {
+      final rb = _keyFor(i).currentContext?.findRenderObject();
+      return rb is RenderBox && rb.hasSize ? rb : null;
+    }
+
+    var delta = 0.0;
+    final upper = boxAt((_row - margin).clamp(0, _lines.length - 1));
+    if (upper != null) {
+      final y = upper.localToGlobal(Offset.zero).dy;
+      if (y < viewTop) delta = y - viewTop;
+    }
+    if (delta == 0) {
+      final lower = boxAt((_row + margin).clamp(0, _lines.length - 1));
+      if (lower != null) {
+        final yb = lower.localToGlobal(Offset.zero).dy + lower.size.height;
+        if (yb > viewBottom) delta = yb - viewBottom;
+      }
+    }
+    if (delta == 0) return;
+    final pos = _scroll.position;
+    final target = (pos.pixels + delta).clamp(pos.minScrollExtent, pos.maxScrollExtent);
+    if (target != pos.pixels) _scroll.jumpTo(target);
+  }
+
+  // ---- szekció létrehozása (ms, vagy mw Enter) ----
+
+  // A sor szövege lesz a szekció neve. Ha van ugyanilyen nevű mq elem, az
+  // törlődik, és az alap szövege a sor alá kerül. A kurzor egy sorral lejjebb
+  // ugrik (az alap szöveg végére, ha volt); ha nincs sor alatta, újat nyit.
+  void _makeSection(int row, {bool blankAbove = true}) {
+    final name = _lines[row].trim();
+    if (name.isEmpty) return;
+    // ha a fölötte lévő sor nem üres, a szekció elé üres sor kerül
+    if (blankAbove && row > 0 && _lines[row - 1].trim().isNotEmpty) {
+      _insertLine(row, "");
+      row++;
+    }
+    _sec[row] = true;
+
+    final idx = _mq.lastIndexWhere((e) => e.name == name);
+    final base = idx < 0 ? "" : _mq[idx].base;
+    _mq.removeWhere((e) => e.name == name);
+
+    if (base.isNotEmpty) {
+      _insertLine(row + 1, base);
+      _row = row + 1;
+      _col = base.length;
+    } else {
+      if (row + 1 >= _lines.length) _insertLine(row + 1, "");
+      _row = row + 1;
+      _col = 0;
+    }
+    _notify("Szekció: $name");
+  }
+
+  // ---- mq: vázlat beviteli mód ----
+
+  void _startMq() {
+    _mqInput = true;
+    _mqBuf = "";
+    _mqPos = 0;
+  }
+
+  void _handleMq(KeyEvent event) {
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      _mqInput = false;
+      _mqBuf = "";
+      return;
+    }
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      _mqSubmit();
+      return;
+    }
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      _mqPos = (_mqPos - 1).clamp(0, _mqBuf.length);
+      return;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      _mqPos = (_mqPos + 1).clamp(0, _mqBuf.length);
+      return;
+    }
+    if (key == LogicalKeyboardKey.backspace) {
+      if (_mqPos > 0) {
+        _mqBuf = _mqBuf.substring(0, _mqPos - 1) + _mqBuf.substring(_mqPos);
+        _mqPos--;
+      }
+      return;
+    }
+    final ch = event.character;
+    if (ch != null && ch.isNotEmpty && ch.codeUnitAt(0) >= 0x20) {
+      _mqBuf = _mqBuf.substring(0, _mqPos) + ch + _mqBuf.substring(_mqPos);
+      _mqPos += ch.length;
+    }
+  }
+
+  // formátum: "Szekciónév: alap szöveg" (a név kötelező, az alap szöveg nem)
+  void _mqSubmit() {
+    final raw = _mqBuf.trim();
+    final colon = raw.indexOf(":");
+    final name = (colon < 0 ? raw : raw.substring(0, colon)).trim();
+    final base = colon < 0 ? "" : raw.substring(colon + 1).trim();
+    if (name.isEmpty) {
+      _notify("Szekció név kötelező");
+      return;
+    }
+    final replaced = _mq.any((e) => e.name == name);
+    _mq.removeWhere((e) => e.name == name);
+    _mq.add(_MqItem(name, base));
+    _mqInput = false;
+    _mqBuf = "";
+    _notify(replaced
+        ? "$kPanelName frissítve: $name"
+        : "$kPanelName mentve: $name");
+  }
+
+  // ---- mw: vázlatlista (asztali) ----
+
+  List<_MqItem> get _mwList => _mq.reversed.toList();
+
+  // mw: nyit; ha nyitva van és a kurzor nincs benne, odaviszi; ha benne van, bezár
+  void _toggleMw() {
+    if (!_mwOpen) {
+      _mwOpen = true;
+      _mwFocus = true;
+      _mwSel = 0;
+    } else if (_mwFocus) {
+      _mwOpen = false;
+      _mwFocus = false;
+    } else {
+      _mwFocus = true;
+    }
+  }
+
+  void _mwMove(int d) {
+    if (_mq.isEmpty) return;
+    _mwSel = (_mwSel + d).clamp(0, _mq.length - 1);
+  }
+
+  void _mwDelete() {
+    if (_mq.isEmpty) return;
+    _mq.removeAt(_mq.length - 1 - _mwSel);
+    _mwSel = _mq.isEmpty ? 0 : _mwSel.clamp(0, _mq.length - 1);
+    _notify("$kPanelName törölve");
+  }
+
+  // Enter: az elem szekcióként a kurzor sora elé kerül, mintha ms-sel írnád be
+  void _mwInsert() {
+    if (_mq.isEmpty) return;
+    _mwSel = _mwSel.clamp(0, _mq.length - 1);
+    final name = _mwList[_mwSel].name;
+    _mwFocus = false;
+    // üres kurzorsorba kerül a szekció, nem üresbe új sor a kurzor fölé
+    if (_lines[_row].trim().isEmpty) {
+      _lines[_row] = name;
+    } else {
+      _insertLine(_row, name);
+    }
+    _makeSection(_row);
+    _mwSel = _mq.isEmpty ? 0 : _mwSel.clamp(0, _mq.length - 1);
+  }
+
+  void _handleMw(KeyEvent event) {
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      _mwFocus = false;
+      _pending = "";
+      return;
+    }
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      _mwInsert();
+      return;
+    }
+    if (key == LogicalKeyboardKey.arrowDown) {
+      _mwMove(1);
+      return;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _mwMove(-1);
+      return;
+    }
+
+    final ch = event.character;
+    if (ch == null || ch.isEmpty) return;
+
+    // mw: a m + w sor bezárja az ablakot (ugyanaz, mint kívülről)
+    if (_pending == "m") {
+      _pending = "";
+      if (ch == "w") {
+        _mwOpen = false;
+        _mwFocus = false;
+      }
+      return;
+    }
+
+    switch (ch) {
+      case "j":
+        _mwMove(1);
+        break;
+      case "k":
+        _mwMove(-1);
+        break;
+      case "d":
+        _mwDelete();
+        break;
+      case "m":
+        _pending = "m";
+        break;
+    }
+  }
+
+  // ---- parancssor: :q, :wq, :wqa, :qa, :w ----
+
+  void _handleCmd(KeyEvent event) {
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      _cmdMode = false;
+      _cmdBuf = "";
+      return;
+    }
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      final cmd = _cmdBuf.trim();
+      _cmdMode = false;
+      _cmdBuf = "";
+      _runCmd(cmd);
+      return;
+    }
+    if (key == LogicalKeyboardKey.backspace) {
+      if (_cmdBuf.isEmpty) {
+        _cmdMode = false;
+      } else {
+        _cmdBuf = _cmdBuf.substring(0, _cmdBuf.length - 1);
+      }
+      return;
+    }
+    final ch = event.character;
+    if (ch != null && ch.isNotEmpty && ch.codeUnitAt(0) >= 0x20) {
+      _cmdBuf += ch;
+    }
+  }
+
+  void _runCmd(String cmd) {
+    if (cmd.isEmpty) return;
+    // kis- és nagybetű nem számít (pl. WQA)
+    switch (cmd.toLowerCase()) {
+      case "w":
+        // a mentés úgyis automatikus, a :w csak mentést indít
+        _flushAll();
+        break;
+      case "q":
+      case "qa":
+      case "wq":
+      case "wqa":
+        // mentés automatikus, ezért a w-s változatok is csak kilépnek
+        _quit();
+        break;
+      case "wa":
+        // megszokásból gyakran beírt hibás parancs: csak a számláló látszik
+        _countWa();
+        break;
+      default:
+        _cmdError = "Nincs ilyen parancs: :$cmd";
+    }
+  }
+
+  Future<void> _loadWa() async {
+    try {
+      final s = await widget.drive.read(kWaPath);
+      _waCount = s == null ? 0 : (int.tryParse(s.trim()) ?? 0);
+    } catch (_) {
+      // sikertelen betöltésnél nem írunk, hogy ne vesszen el a régi szám
+    }
+  }
+
+  Future<void> _countWa() async {
+    final n = _waCount;
+    if (n == null) {
+      _cmdError = "Nincs ilyen parancs: :wa";
+      return;
+    }
+    _waCount = n + 1;
+    _cmdError = "${n + 1}";
+    try {
+      await widget.drive.write(kWaPath, "${n + 1}");
+    } catch (_) {}
+  }
+
+  // Kilépés csak a mentés után. Ha a mentés nem sikerül, az app nyitva marad,
+  // a hiba a képernyőn látszik, így nem vész el semmi.
+  Future<void> _quit() async {
+    final ok = await _flushAll();
+    if (ok) exit(0);
+  }
+
+  // ---- perzisztencia: napló és QTask a Drive-on ----
+
+  String _journalJson() => jsonEncode({"lines": _lines, "sec": _sec});
+
+  String _qtaskJson() => jsonEncode([
+        for (final e in _mq) {"name": e.name, "base": e.base},
+      ]);
+
+  Future<void> _load() async {
+    try {
+      final [j, q] = await Future.wait([
+        widget.drive.read(_journalPath),
+        widget.drive.read(_qtaskPath),
+      ]);
+      if (!mounted) return;
+      if (j != null) {
+        final m = jsonDecode(j) as Map<String, dynamic>;
+        final lines = List<String>.from(m["lines"] as List);
+        final sec = List<bool>.from(m["sec"] as List);
+        _lines = lines.isEmpty ? [""] : lines;
+        _sec = sec.length == _lines.length
+            ? sec
+            : List<bool>.filled(_lines.length, false);
+      }
+      if (q != null) {
+        final items = jsonDecode(q) as List;
+        _mq
+          ..clear()
+          ..addAll([
+            for (final e in items)
+              _MqItem(e["name"] as String, e["base"] as String),
+          ]);
+      }
+      _savedJournal = _journalJson();
+      _savedQt = _qtaskJson();
+      setState(() => _loaded = true);
+      widget.onChanged?.call();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _focus.requestFocus();
+      });
+    } catch (e) {
+      if (mounted) setState(() => _loadError = e.toString());
+    }
+  }
+
+  // Változás után 0,8 mp nyugalom, aztán mentés.
+  void _scheduleSave() {
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 800), _save);
+  }
+
+  // Sorban futnak, hogy két írás ne előzze meg egymást.
+  void _save() {
+    _flushAll();
+  }
+
+  // Azonnali mentés; a visszatérési érték: sikerült-e (minden írás lement).
+  Future<bool> _flushAll() {
+    _saveTimer?.cancel();
+    _saveChain = _saveChain.then((_) => _doSave());
+    return _saveChain;
+  }
+
+  Future<bool> _doSave() async {
+    final j = _journalJson();
+    final q = _qtaskJson();
+    try {
+      if (j != _savedJournal) {
+        await widget.drive.write(_journalPath, j);
+        _savedJournal = j;
+      }
+      if (q != _savedQt) {
+        await widget.drive.write(_qtaskPath, q);
+        _savedQt = q;
+      }
+      if (mounted && _saveError != null) setState(() => _saveError = null);
+      return true;
+    } catch (e) {
+      if (mounted) setState(() => _saveError = "Mentési hiba: $e");
+      return false;
+    }
+  }
+
+  // ---- értesítések: 1.5 mp után eltűnnek ----
+
+  void _notify(String text) {
+    final id = ++_noteId;
+    _notes.add(_Note(id, text));
+    Future.delayed(const Duration(milliseconds: 1500), () {
+      if (!mounted) return;
+      setState(() => _notes.removeWhere((n) => n.id == id));
+    });
+  }
+
+  // ---- megjelenítés ----
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_loaded) {
+      return Scaffold(
+        body: Center(
+          child: _loadError == null
+              ? const CircularProgressIndicator()
+              : Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: CopyableError(
+                      message: "Nem sikerült betölteni: $_loadError"),
+                ),
+        ),
+      );
+    }
+    final cs = Theme.of(context).colorScheme;
+    return Focus(
+      focusNode: _focus,
+      onKeyEvent: _onKey,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _focus.requestFocus(),
+        child: Stack(
+          children: [
+            Column(
+              children: [
+                Expanded(
+                  // a szerkesztő teljes szélességű marad, az mw panel fölötte lebeg
+                  child: Listener(
+                    onPointerDown: _onPointerDown,
+                    onPointerMove: _onPointerMove,
+                    onPointerUp: (_) => _endPress(),
+                    onPointerCancel: (_) => _endPress(),
+                    child: ListView(
+                      key: _viewKey,
+                      controller: _scroll,
+                      children: [
+                        for (var i = 0; i < _lines.length; i++)
+                          _buildRow(i, cs),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (_mwOpen)
+              Positioned.fill(
+                top: 8,
+                right: 8,
+                bottom: 32,
+                child: Align(
+                  alignment: Alignment.bottomRight,
+                  child: _buildMw(cs),
+                ),
+              ),
+            Positioned(right: 8, top: 8, child: _buildNotes(cs)),
+            if (_saveError != null)
+              Positioned(
+                left: 8,
+                right: 8,
+                bottom: 32,
+                child: CopyableError(message: _saveError!),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRow(int i, ColorScheme cs) {
+    final isCur = i == _row;
+    final isSec = _sec[i];
+    final size = isSec ? _fontSize * 1.5 : _fontSize;
+    final weight = isSec ? FontWeight.w700 : FontWeight.w400;
+    final base = GoogleFonts.inter(
+      fontSize: size,
+      height: _lineHeight,
+      color: cs.onSurface,
+      fontWeight: weight,
+    );
+    final num = isCur ? i + 1 : (i - _row).abs();
+    final gutterStyle = GoogleFonts.inter(
+      fontSize: _fontSize,
+      height: _lineHeight,
+      color: isCur ? cs.onSurface : cs.onSurfaceVariant,
+      fontWeight: isCur ? FontWeight.w700 : FontWeight.w400,
+    );
+
+    final selected = _mode == _Mode.visual && i >= _selFrom && i <= _selTo;
+    final divider = _dividerLabel(_lines[i]);
+    // a sor, ha a szöveg több sorra törik: a számozás mellett pöttyös vonal fut le a következő számig
+    final row = LayoutBuilder(
+      builder: (context, bc) {
+        final wrapped = _isWrapped(_lines[i], base, bc.maxWidth - _gutterWidth);
+        final content = Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: _gutterWidth,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: Text(
+                  "$num",
+                  textAlign: TextAlign.right,
+                  style: gutterStyle,
+                ),
+              ),
+            ),
+            Expanded(
+              child: divider != null && !(isCur && !_mwFocus)
+                  ? _buildDivider(divider, base, cs)
+                  : isCur && !_mwFocus
+                      ? _buildCursorLine(base)
+                      : Text(_lines[i], style: base),
+            ),
+          ],
+        );
+        if (!wrapped && !isSec) return content;
+        // tördelt sor és szekció: pöttyös vonal a számozás alatt, középen, a sor aljáig
+        return Stack(
+          children: [
+            content,
+            Positioned(
+              left: 0,
+              top: _fontSize * _lineHeight,
+              bottom: 0,
+              width: _gutterWidth,
+              child: CustomPaint(
+                painter: _DotPainter(
+                  cs.onSurfaceVariant,
+                  x: _gutterWidth - 16, // a számozás (jobbra igazított) közepe
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    return Container(
+      key: _keyFor(i),
+      color: selected ? kAccent : null,
+      // a panel alá eső sor a panel előtt tördelődik (a szerkesztő szélessége nem változik)
+      child: Padding(
+        padding: EdgeInsets.only(right: _narrowRows.contains(i) ? 276 : 0),
+        child: row,
+      ),
+    );
+  }
+
+  // "---" egyedül: elválasztó; "--- szöveg": elválasztó a szöveggel a közepén. Egyéb: null.
+  String? _dividerLabel(String s) {
+    if (!s.startsWith("---")) return null;
+    if (s.length == 3) return "";
+    if (s[3] != " ") return null;
+    return s.substring(3).trim();
+  }
+
+  Widget _buildDivider(String label, TextStyle base, ColorScheme cs) {
+    final rule = Divider(
+      height: _fontSize * _lineHeight,
+      thickness: 1.5,
+      color: cs.outline,
+    );
+    if (label.isEmpty) return rule;
+    return Row(
+      children: [
+        Expanded(child: rule),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Text(
+            label,
+            style: base.copyWith(color: cs.onSurfaceVariant),
+          ),
+        ),
+        Expanded(child: rule),
+      ],
+    );
+  }
+
+  // több sorra törik-e a szöveg az adott szélességben
+  bool _isWrapped(String text, TextStyle base, double width) {
+    if (text.isEmpty || width < 1) return false;
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: base),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: width);
+    return tp.computeLineMetrics().length > 1;
+  }
+
+  Widget _buildCursorLine(TextStyle base) {
+    final s = _lines[_row];
+    final col = _col.clamp(0, s.length);
+    final normal = _mode != _Mode.insert;
+    final bar = Container(
+      width: 2,
+      height: (base.fontSize ?? _fontSize) * (base.height ?? _lineHeight),
+      color: kAccent,
+    );
+
+    // mq beviteli mód: a bevitt szöveg kékes háttérrel, utána a kurzor
+    if (_mqInput) {
+      // a beírt szöveg a jelenlegi karakter UTÁN kezdődik
+      final split = col < s.length ? col + 1 : col;
+      final p = _mqPos.clamp(0, _mqBuf.length);
+      // üres mezőnél kék, gépelés közben fehér kurzor
+      final caret = Container(
+        width: 2,
+        height: (base.fontSize ?? _fontSize) * (base.height ?? _lineHeight),
+        color: _mqBuf.isEmpty ? Colors.blue : Colors.white,
+      );
+      final hl = base.copyWith(backgroundColor: const Color(0xFF1E3A8A));
+      return Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(text: s.substring(0, split), style: base),
+            TextSpan(text: _mqBuf.substring(0, p), style: hl),
+            WidgetSpan(alignment: PlaceholderAlignment.middle, child: caret),
+            TextSpan(text: _mqBuf.substring(p), style: hl),
+            TextSpan(text: s.substring(split), style: base),
+          ],
+        ),
+      );
+    }
+
+    // normál módban a teljes karakter zöld blokk, beszúrásban vékony vonal
+    final Widget cursor = normal
+        ? Container(
+            color: kAccent,
+            child: Text(
+              col < s.length ? s[col] : " ",
+              style: base.copyWith(color: Colors.black),
+            ),
+          )
+        : bar;
+    final after = normal
+        ? (col < s.length ? s.substring(col + 1) : "")
+        : s.substring(col);
+
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: s.substring(0, col), style: base),
+          WidgetSpan(alignment: PlaceholderAlignment.middle, child: cursor),
+          TextSpan(text: after, style: base),
+        ],
+      ),
+    );
+  }
+
+  // mw ablak: a vázlatok, legfrissebb felül; a név fehér félkövér, az alap szöveg szürke
+  // QTask panel: legalább kPanelBaseRows sor magas, a kijelölésig felfelé nő
+  Widget _buildMw(ColorScheme cs) {
+    final list = _mwList;
+    final style = GoogleFonts.inter(fontSize: 14, height: 1.4);
+    const rowH = 28.0;
+    // fókuszban: a kijelöléstől lefelé kPanelBelow elem látszik, a növekedés
+    // a lista végén megáll; fókusz nélkül vissza kPanelBaseRows sorra
+    var last = _mwSel + kPanelBelow;
+    if (last > list.length - 1) last = list.length - 1;
+    final shown = _mwFocus
+        ? last + 1
+        : (list.length < kPanelBaseRows ? list.length : kPanelBaseRows);
+    final rows = shown > kPanelBaseRows ? shown : kPanelBaseRows;
+    return Material(
+      key: _mwPanelKey,
+      elevation: 6,
+      color: cs.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        width: 260,
+        height: rows * rowH + 12,
+        padding: const EdgeInsets.all(6),
+        child: list.isEmpty
+            ? Center(
+                child: Text(
+                  "Nincsen még $kPanelName",
+                  style: style.copyWith(color: Colors.grey),
+                ),
+              )
+            : SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < shown; i++)
+                      Container(
+                        key: _mwFocus && i == _mwSel ? _mwKey : null,
+                        height: rowH,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        alignment: Alignment.centerLeft,
+                        decoration: _mwFocus && i == _mwSel
+                            ? BoxDecoration(
+                                color: kAccent,
+                                borderRadius: BorderRadius.circular(8),
+                              )
+                            : null,
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 22,
+                              child: Text(
+                                "${i + 1}",
+                                style: style.copyWith(
+                                  fontSize: 11,
+                                  color: _mwFocus && i == _mwSel
+                                      ? Colors.white70
+                                      : Colors.grey,
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              child: Text.rich(
+                                TextSpan(
+                                  style: style,
+                                  children: [
+                                    TextSpan(
+                                      text: list[i].name,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    if (list[i].base.isNotEmpty)
+                                      TextSpan(
+                                        text: ": ${list[i].base}",
+                                        style: TextStyle(
+                                          color: _mwFocus && i == _mwSel
+                                              ? Colors.white
+                                              : Colors.grey,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+      ),
+    );
+  }
+
+  // bal felső értesítések: 1.5 mp-ig, nem fogják el a kattintást
+  Widget _buildNotes(ColorScheme cs) {
+    return IgnorePointer(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final n in _notes)
+            Container(
+              margin: const EdgeInsets.only(bottom: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                n.text,
+                style: GoogleFonts.inter(fontSize: 13, color: cs.onSurface),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // a vim-sáv: a munkaterület a saját alján jeleníti meg
+  Widget buildStatusBar(ColorScheme cs) {
+    final label = _mqInput ? "INPUT" : _mwFocus ? "VIEW" : switch (_mode) {
+      _Mode.insert => "INSERT",
+      _Mode.visual => "VISUAL",
+      _Mode.normal => "NORMAL",
+    };
+    final style = GoogleFonts.inter(fontSize: 12, color: cs.onSurface);
+    return Container(
+      height: 24,
+      color: cs.surfaceContainerHighest,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Row(
+        children: [
+          Text(
+            label,
+            style: style.copyWith(
+              fontWeight: FontWeight.w700,
+              color: kAccent,
+            ),
+          ),
+          if (_cmdMode) ...[
+            const SizedBox(width: 12),
+            Text(":$_cmdBuf", style: style),
+          ] else if (_cmdError != null) ...[
+            const SizedBox(width: 12),
+            Text(_cmdError!, style: style.copyWith(color: cs.error)),
+          ],
+          const Spacer(),
+          Text(_pending, style: style),
+          const SizedBox(width: 12),
+          Text(kPanelName, style: style),
+        ],
+      ),
+    );
+  }
+}
+
+// pöttyös függőleges vonal a számozás mellett, a többsoros (tördelt) sorokhoz
+class _DotPainter extends CustomPainter {
+  const _DotPainter(this.color, {required this.x});
+
+  final Color color;
+  final double x; // a pöttyök vízszintes helye a számozás-oszlopban
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = color;
+    for (double y = 6; y < size.height; y += 10) {
+      canvas.drawCircle(Offset(x, y), 1.2, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DotPainter old) =>
+      old.color != color || old.x != x;
+}

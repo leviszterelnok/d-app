@@ -10,12 +10,18 @@ A D egy billentyűzetes, vim-szerű szövegszerkesztő Flutterben (Linux asztal)
 | `d_app/lib/app.dart` | `MaterialApp`, sötét téma (`blueGrey`), a főképernyő a `VimEditor`. `debugShowCheckedModeBanner: true`. |
 | `d_app/lib/config.dart` | Beállítások: `kPanelName` (a panel neve, alapból `QTask`), `kPanelBaseRows` (alap sorszám, 5), `kPanelBelow` (fókuszban a kijelöléstől lefelé látszó elemek száma, 4). |
 | `d_app/lib/vim_editor.dart` | A teljes szerkesztő: állapot, billentyűkezelés, megjelenítés, QTask panel, értesítések. Körülbelül 1000 sor. |
+| `d_app/lib/line_render.dart` | Ideiglenesen kikapcsolva. A teljes tartalma (színek, `<section>` sorelemző) kommentben van, nincs importálva. |
 | `d_app/test/widget_test.dart` | Smoke teszt: a `MyApp` a `VimEditor`-t mutatja. |
 
 Platform-mappák: `android`, `ios`, `linux`, `macos`, `web`, `windows`. Függőségek: `google_fonts`, `cupertino_icons`.
 
 ## Állapot a kódban
 
+**Sorok és szekciók**
+- `_lines` (szöveg) és `_sec` (szekció-jelölő) párhuzamos lista. A szekció nincs a szövegben.
+- Sor-műveletek csak `_insertLine` / `_removeLines` segédeken át, hogy a két lista hossza egyezzen.
+- Yank és paste a szekció-jelölést is viszi (`_register`, `_regSec`).
+- `_syncSections`: üres sorból a szekció megszűnik.
 
 **Módok**
 - `_mode`: `normal`, `insert`, `visual`.
@@ -43,24 +49,28 @@ Platform-mappák: `android`, `ios`, `linux`, `macos`, `web`, `windows`. Függős
 - Mozgás: `h j k l`, nyilak, `0`, `$`, `_`, `w`, `b`, `G`; darabszám elé (`10j`).
 - Szerkesztés: `x`, `dd`, `yy`, `p`, `P`, `o`, `O`, `i`, `a`, `A`, `I`.
 - `v`: vizuális (sor) kijelölés, `j`/`k`, `y`, `d`, `v` vagy `Esc` kilép.
-- `yy`, `dd`, vizuálisban `y`/`d`: csak a belső regiszterbe kerül. `p` / `P`: a belső regiszter.
+- `yy`, `dd`, vizuálisban `y`/`d`: csak a belső regiszterbe kerül (megőrzi a szekció-jelölőt). `p` / `P`: a belső regiszter.
 - Rendszer vágólap (`cv`): normálban `c` után `v` a vágólap beillesztése a sor alá. Vizuálban `c` a kijelölést másolja a rendszer vágólapra, és értesítést mutat.
 - `Ctrl+C` vizuálisban: ugyanaz, mint a vizuális `c`. `Ctrl+V`: a vágólap beillesztése (normál: a sor alá, insert: a kurzornál, vizuál: a kijelölés helyére). Más módban a Ctrl+C a munkaterületé.
 - Jobb klikk: helyi menü, „Másolás” (csak vizuálisban aktív) és „Beillesztés”.
 - Egér: kattintás a sorra (a kurzor a kattintott karakterre áll), húzás a sorok között vizuális kijelölés (a lenyomás sora a horgony). Kattintás vizuálisban kilép belőle. Húzás a szerkesztő szélén kívülre nem görget.
+- `ms`: a sor szövege lesz a szekció neve. Ha a fölötte lévő sor nem üres, a szekció elé üres sor kerül. A kurzor a szekció alatti sorba ugrik (ha nincs, létrejön). Ha van azonos nevű QTask elem, az alap szövege a szekció alá kerül, a kurzor annak a végére.
+- `mc`: kódblokk (` ``` ` sorok közé).
 - `mq`: INPUT mód, lásd lent.
 - `mw`: a QTask panel. Ha zárva van, megnyitja és fókuszba viszi; ha nyitva van, de a szövegben vagy, a fókuszt a panelre viszi; ha a panelen vagy, bezárja.
 
 **INPUT mód (`mq`)**
-- Formátum: `Név: alap szöveg`. A név kötelező, az alap szöveg nem.
+- Formátum: `Szekciónév: alap szöveg`. A név kötelező, az alap szöveg nem.
 - A beírt szöveg a jelenlegi karakter után kezdődik, erős kék háttéren (halvány kék, `0xFF1E3A8A`).
 - A kurzor üres mezőnél kék, gépelés közben fehér.
 - Bal/jobb nyilak: mozgás a beírt szövegben. Backspace: törlés a kurzor előtt.
 - `Enter`: mentés a QTask panelbe. `Esc`: elvetés.
+- Üres mezőnél nem menthető, a név üres marad: értesítés „Szekció név kötelező”.
 
 **VIEW mód (QTask panel fókuszban)**
 - `j` / `k` vagy nyilak: kijelölés le-fel.
 - `d`: a kijelölt elem törlése.
+- `Enter`: a kijelölt elem beszúrása szekcióként a kurzor sorába (ha az üres) vagy a kurzor fölé (ha nem), az `ms` szabályai szerint.
 - `Esc`: fókusz vissza a szövegre; a panel nyitva marad.
 - `m` `w`: bezárja a panelt.
 
@@ -95,23 +105,6 @@ Kiemelés: egységesen a `kAccent` (zöld, `config.dart`) minden kijelöléshez.
 
 A szerkesztő a Ctrl- és Alt-kombinációkat továbbengedi a munkaterületnek.
 
-## Blokkok (szekciók)
-
-- A teljes fájl egy top-level blokk. Minden sornak van szintje (a blokk mélysége), ez adja a behúzást: `szint × 12 px`. Nincs `{}`.
-- Fejléc (szekció): a sor neve. A fejléc a szülő blokkban áll, a tartalma alatta, eggyel beljebb lévő sorok, amíg szint nem kisebb.
-- Létrehozás: normál módban `ms` a soron (a sor szövege lesz a név, a kurzor az új tartalmi sorba kerül); mq-panelben `Enter` (az elem neve lesz a szekció, az alap szöveg a tartalma, az elem törlődik a listából); visual módban `m` `s`: a képernyő közepén név kérése, a kijelölt sorok (mozgatva) az új szekció tartalma.
-- Megjelenítés: a fejléc sora végén `{`, a blokk utolsó sora alatt a fejléc szintjén `}`. A `{` és `}` csak megjelenítés, a fájlban nincs.
-- Navigáció normálban: `j`/`k` és a nyilak egyesével végigmennek a sorokon és a `}`-ken. Insert módban a nyilak a saját blokkon belül maradnak, a `}`-re nem lépnek.
-- A `}`-n: `j`/`k` lép tovább, `o` új sort nyit a blokk után, a blokk szintjén. Más billentyű ott nem csinál semmit.
-- `J`/`K`: a sor (és a mélyebb sorai) a testvére fölé/alá kerül.
-- Jobb klikk (desktop) és hosszú nyomás (mobil): felugró lista Másolás, Kivágás, Beillesztés, Szekció elemekkel. Desktopon vizuálban a kijelölésre, egyébként az aktuális sorra hat. Mobilon az első hosszú nyomás a horgony, a következő a tartomány másik vége; a „Kijelölés törlése” elem törli. Új művelet a listához egy új elem a kódban (`_menuItems` desktopon, `_menuActions` mobilon).
-- `i` sorra: abban a blokkban szerkeszt. `i` fejlécen: a név szerkesztése.
-- `g` fejlécen: insert módba a szekció saját blokkjának első sorába.
-- Enter: a blokk tartománya bővül (ugyanaz a szint; fejléc után a tartalom első sora).
-- Fejléc törlése (`dd`, vagy Esc üres nevű fejlécen): a tartalma a fölötte lévő blokkhoz csatlakozik (szintje eggyel csökken).
-- Fejléc elején Backspace: csak üres sor fölé mozog (az üres sor eltűnik), szöveges sor fölé nem olvad bele.
-- Mentés: a napló v7 formátumban, sorokként szöveg, `s` (fejléc) és `l` (szint) mezőkkel.
-
 ## Build és futtatás
 
 ```sh
@@ -122,7 +115,7 @@ flutter run -d linux
 ## Ismert hiányosságok
 
 - Mentés, fájlkezelés, napló- és feladatfunkció nincs.
-- Mobilon (Android/iOS) soronkénti szerkesztő fut (`mobile_editor.dart`), ugyanazokat a Drive-fájlokat használja, mint asztalon (`storage_paths.dart`). Ugyanaz a szekciófa: sorszintenkénti behúzás, fejlécek félkövéren, a „Szekció” gomb és a hosszú nyomással jelölt sorok szekcióba mozgatása. Nincs nyitás/zárás. A mobil mentés a háttérbe kerüléskor azonnal fut. Nem lett lefordítva/tesztelve, a felhasználó teszteli.
+- Mobilon (Android/iOS) egyszerű szövegszerkesztő fut (`mobile_editor.dart`), ugyanazokat a Drive-fájlokat használja, mint asztalon (`storage_paths.dart`). A mobil mentés a háttérbe kerüléskor azonnal fut. Nem lett lefordítva/tesztelve, a felhasználó teszteli.
 - A kódot ebben a munkakörnyezetben nem tudtuk lefordítani (nincs Flutter SDK), a működést a felhasználó tesztelte.
 - Egy másik gépen (asztali Linux) a fekete ablakos hiba fennállt egy korábbi állapotban; a laptopon működött. Az ok nincs tisztázva.
 - Egy QTask-sor hosszú szövege elipszissel csonkolódik (nincs többsoros tördelés a panelben).
