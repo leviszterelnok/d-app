@@ -639,7 +639,7 @@ class _MobileEditorState extends State<MobileEditor>
           textDirection: TextDirection.ltr,
         )..layout(maxWidth: innerW < 0 ? 0 : innerW);
         _lastTp = tp;
-        final h = _textTop + tp.height + 40;
+        final h = _textTop + tp.height + 120;
         return SizedBox(
           width: w,
           height: h,
@@ -651,6 +651,8 @@ class _MobileEditorState extends State<MobileEditor>
                   focusNode: _editorFocus,
                   autofocus: true,
                   maxLines: null,
+                  // a belső görgetést kikapcsoljuk: a húzás a külső görgetőt mozgatja
+                  scrollPhysics: const NeverScrollableScrollPhysics(),
                   textAlignVertical: TextAlignVertical.top,
                   keyboardType: TextInputType.multiline,
                   style: _editorStyle,
