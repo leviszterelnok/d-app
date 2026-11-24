@@ -18,16 +18,12 @@ const double _textTop = 8;
 const double _textLeft = 16;
 const double _textRight = 16;
 const TextStyle _editorStyle = TextStyle(fontSize: 16, height: 1.5);
+const TextStyle _headerStyle =
+    TextStyle(fontSize: 20, height: 1.5, fontWeight: FontWeight.w700);
+const double _indentStep = 12; // egy szint behúzása
+const String _sentinel = "\u200B"; // a sor eleji láthatatlan jelölő
 
 int _clampInt(int v, int lo, int hi) => v < lo ? lo : (v > hi ? hi : v);
-
-int _lineStart(List<String> lines, int row) {
-  var o = 0;
-  for (var i = 0; i < row; i++) {
-    o += lines[i].length + 1;
-  }
-  return o;
-}
 
 // vázlat (QTask): név és alap szöveg
 class _MqItem {
@@ -37,12 +33,15 @@ class _MqItem {
   final String base;
 }
 
-// egy állapot-pillanatkép: szöveg, kurzor
+// egy állapot-pillanatkép a visszavonáshoz: sorok, jelölők, szintek, fókusz
 class _Snap {
-  const _Snap(this.text, this.offset);
+  const _Snap(this.lines, this.sec, this.lvl, this.row, this.caret);
 
-  final String text;
-  final int offset;
+  final List<String> lines;
+  final List<bool> sec;
+  final List<int> lvl;
+  final int row;
+  final int caret;
 }
 
 // bal felső (most: felső középső) értesítés, 1.5 mp-ig látszik
@@ -51,32 +50,6 @@ class _Note {
 
   final int id;
   final String text;
-}
-
-// A szövegmező stílusa: a szekció-fejlécek félkövérek és nagyobbak. A jelölőket
-// a szerkesztő állítja be a sorokkal együtt.
-class _StyledController extends TextEditingController {
-  List<bool> sec = [];
-
-  @override
-  TextSpan buildTextSpan({
-    required BuildContext context,
-    TextStyle? style,
-    required bool withComposing,
-  }) {
-    final base = style ?? _editorStyle;
-    final lines = text.split("\n");
-    final children = <TextSpan>[];
-    for (var i = 0; i < lines.length; i++) {
-      final isSec = i < sec.length && sec[i];
-      final st = isSec
-          ? base.copyWith(fontWeight: FontWeight.w700, fontSize: 20)
-          : base;
-      final t = i < lines.length - 1 ? "${lines[i]}\n" : lines[i];
-      children.add(TextSpan(text: t, style: st));
-    }
-    return TextSpan(style: base, children: children);
-  }
 }
 
 // Sorok törlése a szekció-szabállyal: a törölt fejlécek után a tartalom szintje eggyel csökken.
@@ -114,7 +87,6 @@ class MobileEditor extends StatefulWidget {
 
 class _MobileEditorState extends State<MobileEditor>
     with WidgetsBindingObserver {
-  late final _StyledController _ctrl;
 
   // perzisztencia: ugyanaz a Drive-fájl, mint asztalon
   bool _loaded = false;
@@ -129,16 +101,21 @@ class _MobileEditorState extends State<MobileEditor>
   String? _legacyJournal;
   String? _legacyQtask;
   bool _legacyPending = false;
-  final FocusNode _editorFocus = FocusNode();
+  // soronkénti szerkesztés (lásd: sorok)
+  List<int> _ids = [];
+  int _nextId = 1;
+  final Map<int, TextEditingController> _rowCtrl = {};
+  final Map<int, FocusNode> _rowFocus = {};
+  final Map<int, GlobalKey> _rowKey = {};
+  int? _focusId;
+  int? _markId;
   final FocusNode _addFocus = FocusNode();
   final TextEditingController _addCtrl = TextEditingController();
   final ScrollController _scroll = ScrollController();
-  TextPainter? _lastTp; // az utolsó elrendezés, a kurzor követéséhez
 
   final List<_MqItem> _mq = []; // a legrégebbi van elöl
   final List<_Snap> _undo = [];
   final List<_Snap> _redo = [];
-  late _Snap _cur;
   DateTime _lastEdit = DateTime.fromMillisecondsSinceEpoch(0);
 
   final List<_Note> _notes = [];
@@ -150,8 +127,6 @@ class _MobileEditorState extends State<MobileEditor>
   @override
   void initState() {
     super.initState();
-    _ctrl = _StyledController();
-    _cur = const _Snap("", 0);
     _addFocus.addListener(() => setState(() {}));
     WidgetsBinding.instance.addObserver(this);
     _load();
@@ -168,8 +143,12 @@ class _MobileEditorState extends State<MobileEditor>
     WidgetsBinding.instance.removeObserver(this);
     _saveTimer?.cancel();
     if (_loaded) _flushAll();
-    _ctrl.dispose();
-    _editorFocus.dispose();
+    for (final c in _rowCtrl.values) {
+      c.dispose();
+    }
+    for (final f in _rowFocus.values) {
+      f.dispose();
+    }
     _addFocus.dispose();
     _addCtrl.dispose();
     _scroll.dispose();
@@ -195,13 +174,7 @@ class _MobileEditorState extends State<MobileEditor>
       ]);
       if (!mounted) return;
       final doc = decodeJournal(j, q);
-      final text = doc.lines.join("\n");
-      _cur = _Snap(text, 0);
-      _metaLines = doc.lines;
-      _metaSec = doc.sec;
-      _metaLvl = doc.lvl;
-      _ctrl.sec = doc.sec;
-      _ctrl.value = TextEditingValue(text: text);
+      _setRows(doc.lines, doc.sec, doc.lvl);
       _mq
         ..clear()
         ..addAll([for (final e in doc.qtask) _MqItem(e["name"]!, e["base"]!)]);
@@ -210,6 +183,7 @@ class _MobileEditorState extends State<MobileEditor>
       _legacyPending = doc.migrated;
       _savedJournal = doc.migrated ? "" : _journalJson();
       setState(() => _loaded = true);
+      _focusAt(_ids.first, 0);
       if (doc.migrated) _flushAll();
     } catch (e) {
       if (mounted) setState(() => _loadError = e.toString());
@@ -247,14 +221,114 @@ class _MobileEditorState extends State<MobileEditor>
     }
   }
 
-  // ---- segédek ----
+  // ---- sorok ----
+  // A napló sorai (_metaLines, _metaSec, _metaLvl) az igazság. Minden sornak stabil
+  // azonosítója van (_ids), ehhez tartozik a szövegvezérlő és a fókusz. A vezérlő
+  // szövege egy láthatatlan jelölővel kezdődik: ebből látszik, ha a sor elején törölnek.
 
-  int get _offset => _ctrl.selection.isValid
-      ? _clampInt(_ctrl.selection.baseOffset, 0, _ctrl.text.length)
-      : _ctrl.text.length;
+  int _idxOf(int id) => _ids.indexOf(id);
 
-  int _rowOf(int offset) =>
-      "\n".allMatches(_ctrl.text.substring(0, offset)).length;
+  // a kurzor helye a sor szövegében (a jelölő nélkül)
+  int _caretOf(int id) {
+    final c = _rowCtrl[id];
+    if (c == null || !c.selection.isValid) return 0;
+    final off = c.selection.baseOffset - 1;
+    final max = c.text.length - 1;
+    return off < 0 ? 0 : (off > max ? max : off);
+  }
+
+  void _forgetRow(int id) {
+    _rowCtrl.remove(id)?.dispose();
+    _rowFocus.remove(id)?.dispose();
+    _rowKey.remove(id);
+  }
+
+  void _removeRows(int from, int to) {
+    _removeRowsLifting(_metaLines, _metaSec, _metaLvl, from, to);
+    for (var i = from; i <= to; i++) {
+      _forgetRow(_ids[i]);
+    }
+    _ids.removeRange(from, to + 1);
+  }
+
+  void _insertRow(int at, String text, bool sec, int lvl) {
+    _metaLines.insert(at, text);
+    _metaSec.insert(at, sec);
+    _metaLvl.insert(at, lvl);
+    _ids.insert(at, _nextId++);
+  }
+
+  void _setRows(List<String> lines, List<bool> sec, List<int> lvl) {
+    for (final id in _ids) {
+      _forgetRow(id);
+    }
+    _ids
+      ..clear()
+      ..addAll([for (var i = 0; i < lines.length; i++) _nextId++]);
+    _metaLines = List<String>.of(lines);
+    _metaSec = List<bool>.of(sec);
+    _metaLvl = List<int>.of(lvl);
+  }
+
+  // a vezérlők szövegét a sorokhoz igazítja (gépelés közben nem hívjuk, mert zavarná a kurzort)
+  void _syncTexts() {
+    for (var i = 0; i < _ids.length; i++) {
+      final c = _rowCtrl[_ids[i]];
+      if (c == null) continue;
+      final want = "$_sentinel${_metaLines[i]}";
+      if (c.text != want) {
+        c.value = TextEditingValue(
+          text: want,
+          selection: TextSelection.collapsed(offset: want.length),
+        );
+      }
+    }
+  }
+
+  // minden szerkesztés után: állapot, mentés; a fókuszált sor a képernyőn marad
+  void _commit() {
+    setState(() {});
+    _syncTexts();
+    _scheduleSave();
+    _revealFocus();
+  }
+
+  void _revealFocus() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _focusId == null) return;
+      final ctx = _rowKey[_focusId]?.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.5,
+          duration: const Duration(milliseconds: 120),
+        );
+      }
+    });
+  }
+
+  // fókusz egy soron, a kurzor a sor szövegének `caret` helyére
+  void _focusAt(int id, int caret) {
+    _focusId = id;
+    setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final c = _rowCtrl[id];
+      final f = _rowFocus[id];
+      if (c == null || f == null) return;
+      final max = c.text.length - 1;
+      final pos = 1 + (caret < 0 ? 0 : (caret > max ? max : caret));
+      c.selection = TextSelection.collapsed(offset: pos);
+      f.requestFocus();
+      _revealFocus();
+    });
+  }
+
+  void _refocus() {
+    final id = _focusId ?? (_ids.isEmpty ? null : _ids.first);
+    if (id == null || _idxOf(id) < 0) return;
+    _focusAt(id, _caretOf(id));
+  }
 
   // értesítés: a képernyő tetején, 1.5 mp-ig
   void _notify(String text) {
@@ -266,106 +340,132 @@ class _MobileEditorState extends State<MobileEditor>
     });
   }
 
-  // a kurzor látható maradjon a görgetett területen
-  void _ensureCaret() {
-    final tp = _lastTp;
-    if (tp == null || !_scroll.hasClients) return;
-    final caretY = tp
-            .getOffsetForCaret(TextPosition(offset: _offset), Rect.zero)
-            .dy +
-        _textTop;
-    final pos = _scroll.position;
-    final top = pos.pixels;
-    final vh = pos.viewportDimension;
-    double target = top;
-    if (caretY < top + 40) {
-      target = caretY - 80;
-    } else if (caretY > top + vh - 80) {
-      target = caretY - vh + 120;
-    }
-    target = target.clamp(0.0, pos.maxScrollExtent);
-    if (target != top) _scroll.jumpTo(target);
-  }
+  // ---- visszavonás ----
 
-  void _afterChange() {
-    if (_loaded) _scheduleSave();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _ensureCaret());
-  }
-
-  // ---- állapot ----
-
-  // a szekció-jelölők és szintek követése: minden szövegváltozás után
-  void _syncMeta(String text) {
-    final lines = text.split("\n");
-    final m = reconcileMeta(_metaLines, _metaSec, _metaLvl, lines);
-    _metaLines = lines;
-    _metaSec = m.sec;
-    _metaLvl = m.lvl;
-    _ctrl.sec = m.sec;
-  }
-
-  void _onTyped(String text) {
-    final now = DateTime.now();
-    // 1 mp szünetnél új visszavonási lépés
-    if (now.difference(_lastEdit) > const Duration(seconds: 1)) {
-      _undo.add(_cur);
-      _redo.clear();
-    }
-    _lastEdit = now;
-    _syncMeta(text);
-    _cur = _Snap(text, _offset);
-    setState(() {});
-    _afterChange();
-  }
-
-  // programozott változtatás: visszavonható lépés
-  void _apply(List<String> lines, int offset,
-      {List<bool>? sec, List<int>? lvl}) {
-    _undo.add(_cur);
-    _redo.clear();
-    _lastEdit = DateTime.fromMillisecondsSinceEpoch(0);
-    final text = lines.join("\n");
-    final o = _clampInt(offset, 0, text.length);
-    if (sec != null && lvl != null) {
-      _metaLines = List<String>.of(lines);
-      _metaSec = sec;
-      _metaLvl = lvl;
-      _ctrl.sec = sec;
-    } else {
-      _syncMeta(text);
-    }
-    _cur = _Snap(text, o);
-    _ctrl.value = TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: o),
+  _Snap _snapNow() {
+    final fid = _focusId;
+    final row = fid == null || _idxOf(fid) < 0 ? 0 : _idxOf(fid);
+    return _Snap(
+      List<String>.of(_metaLines),
+      List<bool>.of(_metaSec),
+      List<int>.of(_metaLvl),
+      row,
+      fid == null ? 0 : _caretOf(fid),
     );
-    setState(() {});
-    _afterChange();
+  }
+
+  // gépelés közben 1 mp-en belül egy lépés; szerkezeti művelet mindig új lépés
+  void _pushUndo({bool coalesce = false}) {
+    final now = DateTime.now();
+    if (coalesce && now.difference(_lastEdit) <= const Duration(seconds: 1)) {
+      _lastEdit = now;
+      return;
+    }
+    _undo.add(_snapNow());
+    _redo.clear();
+    _lastEdit = coalesce ? now : DateTime.fromMillisecondsSinceEpoch(0);
   }
 
   void _restore(_Snap s) {
-    _cur = s;
+    for (final id in _ids) {
+      _forgetRow(id);
+    }
+    _ids
+      ..clear()
+      ..addAll([for (var i = 0; i < s.lines.length; i++) _nextId++]);
+    _metaLines = List<String>.of(s.lines);
+    _metaSec = List<bool>.of(s.sec);
+    _metaLvl = List<int>.of(s.lvl);
     _lastEdit = DateTime.fromMillisecondsSinceEpoch(0);
-    _syncMeta(s.text);
-    _ctrl.value = TextEditingValue(
-      text: s.text,
-      selection: TextSelection.collapsed(
-          offset: _clampInt(s.offset, 0, s.text.length)),
-    );
-    setState(() {});
-    _afterChange();
+    final row = _clampInt(s.row, 0, _ids.length - 1);
+    _focusAt(_ids[row], s.caret);
+    _commit();
   }
 
   void _undoAction() {
     if (_undo.isEmpty) return;
-    _redo.add(_cur);
+    _redo.add(_snapNow());
     _restore(_undo.removeLast());
   }
 
   void _redoAction() {
     if (_redo.isEmpty) return;
-    _undo.add(_cur);
+    _undo.add(_snapNow());
     _restore(_redo.removeLast());
+  }
+
+  // ---- gépelés ----
+
+  // Egy sor szövege változott. A jelölő hiánya = törlés a sor elején.
+  void _onRowChanged(int id, String raw) {
+    final i = _idxOf(id);
+    if (i < 0) return;
+    if (!raw.startsWith(_sentinel)) {
+      _mergeWithPrev(i, raw);
+      return;
+    }
+    final text = raw.substring(1);
+    if (text.contains("\n")) {
+      _splitRow(i, text);
+      return;
+    }
+    if (text == _metaLines[i]) return;
+    _pushUndo(coalesce: true);
+    _metaLines[i] = text;
+    _focusId = id;
+    setState(() {});
+    _scheduleSave();
+  }
+
+  // Enter: a sor két (vagy több) sorra bomlik. Fejléc után a tartalom eggyel beljebb kezdődik.
+  void _splitRow(int i, String text) {
+    final parts = text.split("\n");
+    _pushUndo();
+    final d = _metaLvl[i];
+    final bodyLvl = _metaSec[i] ? d + 1 : d;
+    _metaLines[i] = parts.first;
+    for (var k = 1; k < parts.length; k++) {
+      _insertRow(i + k, parts[k], false, bodyLvl);
+    }
+    final last = i + parts.length - 1;
+    _commit();
+    if (parts.length == 2) {
+      _focusAt(_ids[i + 1], 0);
+    } else {
+      _focusAt(_ids[last], parts.last.length);
+    }
+  }
+
+  // Törlés a sor elején: a sor az előző sorba olvad. Fejléc csak üres sor fölé mozog.
+  void _mergeWithPrev(int i, String rest) {
+    if (i == 0) {
+      _syncTexts();
+      return;
+    }
+    final prev = i - 1;
+    if (_metaSec[i]) {
+      if (_metaSec[prev] || _metaLines[prev].trim().isNotEmpty) {
+        _syncTexts();
+        return;
+      }
+      _pushUndo();
+      _removeRows(prev, prev);
+      _metaLines[prev] = rest;
+      _commit();
+      _focusAt(_ids[prev], 0);
+      return;
+    }
+    _pushUndo();
+    final caret = _metaLines[prev].length;
+    _metaLines[prev] = _metaLines[prev] + rest;
+    _removeRows(i, i);
+    _commit();
+    _focusAt(_ids[prev], caret);
+  }
+
+  // A soron hosszan nyomva: jelölés (szekcióba mozgatáshoz)
+  void _toggleMark(int id) {
+    setState(() => _markId = _markId == id ? null : id);
   }
 
   // ---- QTask panel ----
@@ -386,7 +486,7 @@ class _MobileEditorState extends State<MobileEditor>
       _qOpen = false;
       _actionItem = null;
     });
-    _editorFocus.requestFocus();
+    _refocus();
   }
 
   // formátum: "Név: alap szöveg" (a név kötelező)
@@ -433,84 +533,78 @@ class _MobileEditorState extends State<MobileEditor>
     _notify("$kPanelName törölve: ${item.name}");
   }
 
-  // beillesztés szekcióként a kurzor sorába (a név a fejléc, az alap szöveg a tartalom),
-  // a QTask a listából törlődik
+  // beillesztés szekcióként: a név a fejléc, az alap szöveg a tartalom; a QTask törlődik
   void _insertQTask(_MqItem item) {
-    final lines = List<String>.of(_cur.text.split("\n"));
-    final sec = List<bool>.of(_metaSec);
-    final lvl = List<int>.of(_metaLvl);
-    final row = _rowOf(_offset);
-    final d = lvl[row];
-    if (lines[row].trim().isEmpty && !sec[row]) {
-      lines[row] = item.name;
-      sec[row] = true;
+    final fid = _focusId;
+    var cur = fid == null ? -1 : _idxOf(fid);
+    if (cur < 0) cur = _ids.length - 1;
+    _pushUndo();
+    final d = _metaLvl[cur];
+    int head;
+    if (_metaLines[cur].trim().isEmpty && !_metaSec[cur]) {
+      _metaLines[cur] = item.name;
+      _metaSec[cur] = true;
+      head = cur + 1;
+      _insertRow(head, item.base, false, d + 1);
     } else {
-      lines.insert(row, item.name);
-      sec.insert(row, true);
-      lvl.insert(row, d);
+      _insertRow(cur, item.name, true, d);
+      head = cur + 1;
+      _insertRow(head, item.base, false, d + 1);
     }
-    final head = row + 1;
-    lines.insert(head, item.base);
-    sec.insert(head, false);
-    lvl.insert(head, d + 1);
     setState(() {
       _mq.remove(item);
       _qOpen = false;
       _actionItem = null;
     });
-    _scheduleSave();
-    _apply(lines, _lineStart(lines, head) + item.base.length,
-        sec: sec, lvl: lvl);
-    _editorFocus.requestFocus();
+    _commit();
+    _focusAt(_ids[head], item.base.length);
   }
 
-  // Szekció gomb: kijelölés nélkül az aktuális sor lesz a fejléc, a kurzor az új
-  // tartalmi sorba kerül. Kijelöléssel a kijelölt sorok (mozgatva) új szekció tartalma
-  // lesz, a név bekérése után.
+  // Szekció gomb: jelölt sor nélkül az aktuális sor lesz a fejléc, a kurzor az új tartalmi sorba.
+  // Jelölt sorral a jelölt és az aktuális sor közti sorok (mozgatva) az új szekció tartalma lesznek.
   Future<void> _sectionButton() async {
-    final sel = _ctrl.selection;
-    final lines = List<String>.of(_cur.text.split("\n"));
-    final sec = List<bool>.of(_metaSec);
-    final lvl = List<int>.of(_metaLvl);
-    if (!sel.isValid || sel.isCollapsed) {
-      final row = _rowOf(_offset);
-      if (lines[row].trim().isEmpty) {
+    final fid = _focusId;
+    if (fid == null || _idxOf(fid) < 0) return;
+    final cur = _idxOf(fid);
+    final mk = _markId == null ? -1 : _idxOf(_markId!);
+    if (mk < 0 || mk == cur) {
+      if (_metaLines[cur].trim().isEmpty) {
         _notify("Üres sorból nem lehet szekció");
         return;
       }
-      if (sec[row]) {
+      if (_metaSec[cur]) {
         _notify("Ez már szekció");
         return;
       }
-      sec[row] = true;
-      lines.insert(row + 1, "");
-      sec.insert(row + 1, false);
-      lvl.insert(row + 1, lvl[row] + 1);
-      _apply(lines, _lineStart(lines, row + 1), sec: sec, lvl: lvl);
+      _pushUndo();
+      _metaSec[cur] = true;
+      _insertRow(cur + 1, "", false, _metaLvl[cur] + 1);
+      _markId = null;
+      _commit();
+      _focusAt(_ids[cur + 1], 0);
       return;
     }
-    final from = _rowOf(sel.start);
-    final to = _rowOf(sel.end);
+    final from = cur < mk ? cur : mk;
+    final to = cur < mk ? mk : cur;
     final name = await _askName();
-    if (name == null || name.isEmpty) return;
-    final d = lvl[from];
-    var minL = lvl[from];
+    if (name == null || name.isEmpty || !mounted) return;
+    _pushUndo();
+    final d = _metaLvl[from];
+    var minL = d;
     for (var i = from; i <= to; i++) {
-      if (lvl[i] < minL) minL = lvl[i];
+      if (_metaLvl[i] < minL) minL = _metaLvl[i];
     }
-    final texts = lines.sublist(from, to + 1);
-    final secs = sec.sublist(from, to + 1);
-    final lvls = lvl.sublist(from, to + 1);
-    _removeRowsLifting(lines, sec, lvl, from, to);
-    lines.insert(from, name);
-    sec.insert(from, true);
-    lvl.insert(from, d);
-    for (var i = 0; i < texts.length; i++) {
-      lines.insert(from + 1 + i, texts[i]);
-      sec.insert(from + 1 + i, secs[i]);
-      lvl.insert(from + 1 + i, lvls[i] - minL + d + 1);
+    final texts = _metaLines.sublist(from, to + 1);
+    final secs = _metaSec.sublist(from, to + 1);
+    final lvls = _metaLvl.sublist(from, to + 1);
+    _removeRows(from, to);
+    _insertRow(from, name, true, d);
+    for (var k = 0; k < texts.length; k++) {
+      _insertRow(from + 1 + k, texts[k], secs[k], lvls[k] - minL + d + 1);
     }
-    _apply(lines, _lineStart(lines, from), sec: sec, lvl: lvl);
+    _markId = null;
+    _commit();
+    _focusAt(_ids[from], name.length);
   }
 
   Future<String?> _askName() {
@@ -628,38 +722,53 @@ class _MobileEditorState extends State<MobileEditor>
   }
 
   // a szöveg és a kódkeretek egy rétegben: a TextPainter ugyanazt méri, mint a mező
+  // A sorok egymás alatt: minden sor külön szövegmező, a szint a bal margó (12 px × szint).
   Widget _buildEditor(ColorScheme cs) {
-    return LayoutBuilder(
-      builder: (ctx, c) {
-        final innerW = c.maxWidth - _textLeft - _textRight;
-        // a kurzor-követéshez: ugyanaz a szöveg, ugyanaz a szélesség
-        _lastTp = TextPainter(
-          text: _ctrl.buildTextSpan(
-              context: ctx, style: _editorStyle, withComposing: false),
-          textDirection: TextDirection.ltr,
-        )..layout(maxWidth: innerW < 0 ? 0 : innerW);
-        // A szövegmező magassága a tartalmától függ (nincs fix magasság), így a külső
-        // görgető mindig a teljes szöveget látja. A belső görgetést kikapcsoljuk.
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(_textLeft, _textTop, _textRight, 120),
-          child: TextField(
-            controller: _ctrl,
-            focusNode: _editorFocus,
-            autofocus: true,
-            maxLines: null,
-            scrollPhysics: const NeverScrollableScrollPhysics(),
-            textAlignVertical: TextAlignVertical.top,
-            keyboardType: TextInputType.multiline,
-            style: _editorStyle,
-            decoration: const InputDecoration(
-              isCollapsed: true,
-              border: InputBorder.none,
-              hintText: "Írj ide…",
-            ),
-            onChanged: _onTyped,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 120),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [for (var i = 0; i < _ids.length; i++) _buildRow(i, cs)],
+      ),
+    );
+  }
+
+  Widget _buildRow(int i, ColorScheme cs) {
+    final id = _ids[i];
+    final ctrl = _rowCtrl.putIfAbsent(
+      id,
+      () => TextEditingController(text: "$_sentinel${_metaLines[i]}"),
+    );
+    final fn = _rowFocus.putIfAbsent(id, () => FocusNode());
+    final key = _rowKey.putIfAbsent(id, () => GlobalKey());
+    final sec = _metaSec[i];
+    return GestureDetector(
+      key: key,
+      behavior: HitTestBehavior.translucent,
+      onLongPress: () => _toggleMark(id),
+      child: Container(
+        color: _markId == id ? cs.primaryContainer : null,
+        padding: EdgeInsets.fromLTRB(
+          _textLeft + _metaLvl[i] * _indentStep,
+          sec ? _textTop + 6 : _textTop,
+          _textRight,
+          _textTop,
+        ),
+        child: TextField(
+          controller: ctrl,
+          focusNode: fn,
+          maxLines: null,
+          keyboardType: TextInputType.multiline,
+          textInputAction: TextInputAction.newline,
+          style: sec ? _headerStyle : _editorStyle,
+          decoration: const InputDecoration(
+            isCollapsed: true,
+            border: InputBorder.none,
           ),
-        );
-      },
+          onChanged: (t) => _onRowChanged(id, t),
+          onTap: () => _focusId = id,
+        ),
+      ),
     );
   }
 
