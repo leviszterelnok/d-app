@@ -602,11 +602,11 @@ class VimEditorState extends State<VimEditor> {
       return;
     }
     if (key == LogicalKeyboardKey.arrowUp) {
-      _blockStep(-1);
+      _row--;
       return;
     }
     if (key == LogicalKeyboardKey.arrowDown) {
-      _blockStep(1);
+      _row++;
       return;
     }
     if (key == LogicalKeyboardKey.escape) {
@@ -661,14 +661,10 @@ class VimEditorState extends State<VimEditor> {
         _col += n;
         break;
       case "j":
-        for (var i = 0; i < n; i++) {
-          _blockStep(1);
-        }
+        _row += n;
         break;
       case "k":
-        for (var i = 0; i < n; i++) {
-          _blockStep(-1);
-        }
+        _row -= n;
         break;
       case "g": // fejlécen: a szekció saját blokkjába
         if (_sec[_row]) _enterSectionBody();
@@ -768,11 +764,11 @@ class VimEditorState extends State<VimEditor> {
       return;
     }
     if (key == LogicalKeyboardKey.arrowUp) {
-      _blockStep(-1);
+      _row--;
       return;
     }
     if (key == LogicalKeyboardKey.arrowDown) {
-      _blockStep(1);
+      _row++;
       return;
     }
 
@@ -787,10 +783,10 @@ class VimEditorState extends State<VimEditor> {
 
     switch (ch) {
       case "j":
-        _blockStep(1);
+        _row++;
         break;
       case "k":
-        _blockStep(-1);
+        _row--;
         break;
       case "m":
         _pending = "m";
