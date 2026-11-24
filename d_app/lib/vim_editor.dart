@@ -206,25 +206,6 @@ class VimEditorState extends State<VimEditor> {
     return base > 0 ? base - 1 : 0;
   }
 
-  // A sor szintjének léptetése a gyerekeivel együtt (> és <).
-  // Beljebb csak akkor, ha az előző sor szekció-fejléc, amelybe a sor bekerül
-  // (szint legfeljebb az előző sor szintje + 1). Szöveg alá nem húzható be.
-  // Kijjebb: a gyerekek a sorral mennek, a következő testvérek a sor gyerekei lesznek.
-  void _shiftLevel(int d) {
-    final cur = _lvl[_row];
-    if (d > 0) {
-      final prev = _row > 0 ? _lvl[_row - 1] : -1;
-      if (cur > prev) return;
-      if (_row == 0 || !_sec[_row - 1]) return;
-    } else if (cur == 0) {
-      return;
-    }
-    _lvl[_row] = cur + d;
-    for (var j = _row + 1; j < _lines.length && _lvl[j] > cur; j++) {
-      _lvl[j] += d;
-    }
-  }
-
   // A fa szabálya: az első sor 0, minden sor szintje legfeljebb az előző + 1.
   // Törlés vagy beillesztés után ezzel állnak helyre a szintek.
   void _normalizeLevels() {
@@ -594,37 +575,6 @@ class VimEditorState extends State<VimEditor> {
       case "k":
         _row -= n;
         break;
-      case ">":
-        for (var i = 0; i < n; i++) {
-          _shiftLevel(1);
-        }
-        break;
-      case "<":
-        for (var i = 0; i < n; i++) {
-          _shiftLevel(-1);
-        }
-        break;
-      // fa-navigáció a szekciók szerkezetén
-      case "J":
-        for (var i = 0; i < n; i++) {
-          _treeDown();
-        }
-        break;
-      case "K":
-        for (var i = 0; i < n; i++) {
-          _treeUp();
-        }
-        break;
-      case "H":
-        for (var i = 0; i < n; i++) {
-          _treeParent();
-        }
-        break;
-      case "L":
-        for (var i = 0; i < n; i++) {
-          _treeChild();
-        }
-        break;
       case "0":
         _col = 0;
         break;
@@ -703,53 +653,6 @@ class VimEditorState extends State<VimEditor> {
         _col = 0;
         _enterInsert();
         break;
-    }
-  }
-
-  // ---- fa-navigáció ----
-  // J/K: a következő/előző sor, amelynek mélysége nem nagyobb (a saját ágat átugorja).
-  // H: szülő szekció. L: első gyerek (a sor alatti első, beljebb lévő sor).
-
-  void _treeDown() {
-    final d = _lvl[_row];
-    for (var i = _row + 1; i < _lines.length; i++) {
-      if (_lvl[i] <= d) {
-        _row = i;
-        _col = 0;
-        return;
-      }
-    }
-  }
-
-  void _treeUp() {
-    final d = _lvl[_row];
-    for (var i = _row - 1; i >= 0; i--) {
-      if (_lvl[i] <= d) {
-        _row = i;
-        _col = 0;
-        return;
-      }
-    }
-  }
-
-  // a legközelebbi fölötte lévő fejléc, amelynek szintje kisebb: ez a szülő
-  void _treeParent() {
-    final d = _lvl[_row];
-    if (d == 0) return;
-    for (var i = _row - 1; i >= 0; i--) {
-      if (_lvl[i] < d) {
-        _row = i;
-        _col = 0;
-        return;
-      }
-    }
-  }
-
-  void _treeChild() {
-    final d = _lvl[_row];
-    if (_row + 1 < _lines.length && _lvl[_row + 1] > d) {
-      _row++;
-      _col = 0;
     }
   }
 
