@@ -224,6 +224,15 @@ class VimEditorState extends State<VimEditor> {
   }
 
   void _backspace() {
+    // Szekció-fejléc elején: csak üres sor fölé mozog (az üres sor eltűnik),
+    // szöveges sor fölé nem olvad bele.
+    if (_col == 0 && _row > 0 && _sec[_row]) {
+      if (_lines[_row - 1].trim().isEmpty) {
+        _removeLines(_row - 1, _row - 1);
+        _row--;
+      }
+      return;
+    }
     if (_col > 0) {
       final s = _lines[_row];
       _lines[_row] = s.substring(0, _col - 1) + s.substring(_col);
