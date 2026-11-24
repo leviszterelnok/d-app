@@ -53,6 +53,56 @@ class _Note {
   final String text;
 }
 
+// A szövegmező stílusa: a szekció-fejlécek félkövérek és nagyobbak. A jelölőket
+// a szerkesztő állítja be a sorokkal együtt.
+class _StyledController extends TextEditingController {
+  List<bool> sec = [];
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    final base = style ?? _editorStyle;
+    final lines = text.split("\n");
+    final children = <TextSpan>[];
+    for (var i = 0; i < lines.length; i++) {
+      final isSec = i < sec.length && sec[i];
+      final st = isSec
+          ? base.copyWith(fontWeight: FontWeight.w700, fontSize: 20)
+          : base;
+      final t = i < lines.length - 1 ? "${lines[i]}\n" : lines[i];
+      children.add(TextSpan(text: t, style: st));
+    }
+    return TextSpan(style: base, children: children);
+  }
+}
+
+// Sorok törlése a szekció-szabállyal: a törölt fejlécek után a tartalom szintje eggyel csökken.
+void _removeRowsLifting(
+  List<String> lines,
+  List<bool> sec,
+  List<int> lvl,
+  int from,
+  int to,
+) {
+  final lift = List<int>.filled(lines.length, 0);
+  for (var h = from; h <= to; h++) {
+    if (!sec[h]) continue;
+    for (var j = to + 1; j < lines.length && lvl[j] > lvl[h]; j++) {
+      lift[j]++;
+    }
+  }
+  for (var j = to + 1; j < lines.length; j++) {
+    final nl = lvl[j] - lift[j];
+    lvl[j] = nl < 0 ? 0 : nl;
+  }
+  lines.removeRange(from, to + 1);
+  sec.removeRange(from, to + 1);
+  lvl.removeRange(from, to + 1);
+}
+
 class MobileEditor extends StatefulWidget {
   const MobileEditor({super.key, required this.drive});
 
@@ -64,7 +114,7 @@ class MobileEditor extends StatefulWidget {
 
 class _MobileEditorState extends State<MobileEditor>
     with WidgetsBindingObserver {
-  late final TextEditingController _ctrl;
+  late final _StyledController _ctrl;
 
   // perzisztencia: ugyanaz a Drive-fájl, mint asztalon
   bool _loaded = false;
@@ -100,7 +150,7 @@ class _MobileEditorState extends State<MobileEditor>
   @override
   void initState() {
     super.initState();
-    _ctrl = TextEditingController();
+    _ctrl = _StyledController();
     _cur = const _Snap("", 0);
     _addFocus.addListener(() => setState(() {}));
     WidgetsBinding.instance.addObserver(this);
@@ -129,15 +179,10 @@ class _MobileEditorState extends State<MobileEditor>
   // ---- perzisztencia: napló és QTask a Drive-on ----
 
   String _journalJson() {
-    final lines = _cur.text.split("\n");
-    final meta = alignMeta(_metaLines, _metaSec, _metaLvl, lines);
-    _metaLines = lines;
-    _metaSec = meta.sec;
-    _metaLvl = meta.lvl;
     return encodeJournal(JournalDoc(
-      lines: lines,
-      sec: meta.sec,
-      lvl: meta.lvl,
+      lines: _metaLines,
+      sec: _metaSec,
+      lvl: _metaLvl,
       qtask: [for (final e in _mq) {"name": e.name, "base": e.base}],
     ));
   }
@@ -155,6 +200,7 @@ class _MobileEditorState extends State<MobileEditor>
       _metaLines = doc.lines;
       _metaSec = doc.sec;
       _metaLvl = doc.lvl;
+      _ctrl.sec = doc.sec;
       _ctrl.value = TextEditingValue(text: text);
       _mq
         ..clear()
@@ -248,6 +294,16 @@ class _MobileEditorState extends State<MobileEditor>
 
   // ---- állapot ----
 
+  // a szekció-jelölők és szintek követése: minden szövegváltozás után
+  void _syncMeta(String text) {
+    final lines = text.split("\n");
+    final m = reconcileMeta(_metaLines, _metaSec, _metaLvl, lines);
+    _metaLines = lines;
+    _metaSec = m.sec;
+    _metaLvl = m.lvl;
+    _ctrl.sec = m.sec;
+  }
+
   void _onTyped(String text) {
     final now = DateTime.now();
     // 1 mp szünetnél új visszavonási lépés
@@ -256,18 +312,28 @@ class _MobileEditorState extends State<MobileEditor>
       _redo.clear();
     }
     _lastEdit = now;
+    _syncMeta(text);
     _cur = _Snap(text, _offset);
     setState(() {});
     _afterChange();
   }
 
   // programozott változtatás: visszavonható lépés
-  void _apply(List<String> lines, int offset) {
+  void _apply(List<String> lines, int offset,
+      {List<bool>? sec, List<int>? lvl}) {
     _undo.add(_cur);
     _redo.clear();
     _lastEdit = DateTime.fromMillisecondsSinceEpoch(0);
     final text = lines.join("\n");
     final o = _clampInt(offset, 0, text.length);
+    if (sec != null && lvl != null) {
+      _metaLines = List<String>.of(lines);
+      _metaSec = sec;
+      _metaLvl = lvl;
+      _ctrl.sec = sec;
+    } else {
+      _syncMeta(text);
+    }
     _cur = _Snap(text, o);
     _ctrl.value = TextEditingValue(
       text: text,
@@ -280,6 +346,7 @@ class _MobileEditorState extends State<MobileEditor>
   void _restore(_Snap s) {
     _cur = s;
     _lastEdit = DateTime.fromMillisecondsSinceEpoch(0);
+    _syncMeta(s.text);
     _ctrl.value = TextEditingValue(
       text: s.text,
       selection: TextSelection.collapsed(
@@ -366,23 +433,105 @@ class _MobileEditorState extends State<MobileEditor>
     _notify("$kPanelName törölve: ${item.name}");
   }
 
-  // beillesztés a kurzor sorába, a QTask a listából törlődik
+  // beillesztés szekcióként a kurzor sorába (a név a fejléc, az alap szöveg a tartalom),
+  // a QTask a listából törlődik
   void _insertQTask(_MqItem item) {
-    final lines = List.of(_cur.text.split("\n"));
+    final lines = List<String>.of(_cur.text.split("\n"));
+    final sec = List<bool>.of(_metaSec);
+    final lvl = List<int>.of(_metaLvl);
     final row = _rowOf(_offset);
-    if (lines[row].trim().isEmpty) {
+    final d = lvl[row];
+    if (lines[row].trim().isEmpty && !sec[row]) {
       lines[row] = item.name;
+      sec[row] = true;
     } else {
       lines.insert(row, item.name);
+      sec.insert(row, true);
+      lvl.insert(row, d);
     }
+    final head = row + 1;
+    lines.insert(head, item.base);
+    sec.insert(head, false);
+    lvl.insert(head, d + 1);
     setState(() {
       _mq.remove(item);
       _qOpen = false;
       _actionItem = null;
     });
     _scheduleSave();
-    _apply(lines, _lineStart(lines, row) + item.name.length);
+    _apply(lines, _lineStart(lines, head) + item.base.length,
+        sec: sec, lvl: lvl);
     _editorFocus.requestFocus();
+  }
+
+  // Szekció gomb: kijelölés nélkül az aktuális sor lesz a fejléc, a kurzor az új
+  // tartalmi sorba kerül. Kijelöléssel a kijelölt sorok (mozgatva) új szekció tartalma
+  // lesz, a név bekérése után.
+  Future<void> _sectionButton() async {
+    final sel = _ctrl.selection;
+    final lines = List<String>.of(_cur.text.split("\n"));
+    final sec = List<bool>.of(_metaSec);
+    final lvl = List<int>.of(_metaLvl);
+    if (!sel.isValid || sel.isCollapsed) {
+      final row = _rowOf(_offset);
+      if (lines[row].trim().isEmpty) {
+        _notify("Üres sorból nem lehet szekció");
+        return;
+      }
+      if (sec[row]) {
+        _notify("Ez már szekció");
+        return;
+      }
+      sec[row] = true;
+      lines.insert(row + 1, "");
+      sec.insert(row + 1, false);
+      lvl.insert(row + 1, lvl[row] + 1);
+      _apply(lines, _lineStart(lines, row + 1), sec: sec, lvl: lvl);
+      return;
+    }
+    final from = _rowOf(sel.start);
+    final to = _rowOf(sel.end);
+    final name = await _askName();
+    if (name == null || name.isEmpty) return;
+    final d = lvl[from];
+    var minL = lvl[from];
+    for (var i = from; i <= to; i++) {
+      if (lvl[i] < minL) minL = lvl[i];
+    }
+    final texts = lines.sublist(from, to + 1);
+    final secs = sec.sublist(from, to + 1);
+    final lvls = lvl.sublist(from, to + 1);
+    _removeRowsLifting(lines, sec, lvl, from, to);
+    lines.insert(from, name);
+    sec.insert(from, true);
+    lvl.insert(from, d);
+    for (var i = 0; i < texts.length; i++) {
+      lines.insert(from + 1 + i, texts[i]);
+      sec.insert(from + 1 + i, secs[i]);
+      lvl.insert(from + 1 + i, lvls[i] - minL + d + 1);
+    }
+    _apply(lines, _lineStart(lines, from), sec: sec, lvl: lvl);
+  }
+
+  Future<String?> _askName() {
+    final c = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("Szekció neve"),
+        content: TextField(controller: c, autofocus: true),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text("Mégse"),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, c.text.trim()),
+            child: const Text("OK"),
+          ),
+        ],
+      ),
+    ).whenComplete(c.dispose);
   }
 
   // ---- megjelenítés ----
@@ -541,6 +690,7 @@ class _MobileEditorState extends State<MobileEditor>
                   _undo.isEmpty ? null : _undoAction),
               _toolButton(
                   Icons.redo, "Újra", _redo.isEmpty ? null : _redoAction),
+              _toolButton(Icons.title, "Szekció", _sectionButton),
               Expanded(
                 child: ExcludeFocus(
                   child: IconButton(

@@ -43,31 +43,63 @@ String encodeJournal(JournalDoc d) => jsonEncode({
       "qtask": d.qtask,
     });
 
-// Szintek és jelölők átvitele szövegváltozás után (mobil): az eleji és végi egyező
-// sorok adatai megmaradnak, a változott rész új sor (szint 0, nem fejléc).
-({List<bool> sec, List<int> lvl}) alignMeta(
+// Szekció-jelölők és szintek követése szövegváltozás után (mobil). Ugyanannyi sornál
+// minden sor az eddigi adatát megtartja. Változó sorszámnál az eleji és végi egyező
+// sorok adatai megmaradnak; a középső új sorok a fölöttük lévő blokk tartalmába kerülnek.
+// Törölt fejléc: a utána következő tartalom szintje eggyel csökken.
+({List<bool> sec, List<int> lvl}) reconcileMeta(
   List<String> oldLines,
   List<bool> oldSec,
   List<int> oldLvl,
   List<String> newLines,
 ) {
-  final sec = List<bool>.filled(newLines.length, false);
-  final lvl = List<int>.filled(newLines.length, 0);
-  var p = 0;
-  while (p < oldLines.length &&
-      p < newLines.length &&
-      oldLines[p] == newLines[p]) {
-    sec[p] = oldSec[p];
-    lvl[p] = oldLvl[p];
-    p++;
+  if (oldLines.length == newLines.length) {
+    return (sec: List<bool>.of(oldSec), lvl: List<int>.of(oldLvl));
   }
-  var s = 0;
-  while (s < oldLines.length - p &&
-      s < newLines.length - p &&
-      oldLines[oldLines.length - 1 - s] == newLines[newLines.length - 1 - s]) {
-    sec[newLines.length - 1 - s] = oldSec[oldLines.length - 1 - s];
-    lvl[newLines.length - 1 - s] = oldLvl[oldLines.length - 1 - s];
-    s++;
+  var pre = 0;
+  while (pre < oldLines.length &&
+      pre < newLines.length &&
+      oldLines[pre] == newLines[pre]) {
+    pre++;
+  }
+  var suf = 0;
+  while (suf < oldLines.length - pre &&
+      suf < newLines.length - pre &&
+      oldLines[oldLines.length - 1 - suf] == newLines[newLines.length - 1 - suf]) {
+    suf++;
+  }
+  final sec = <bool>[];
+  final lvl = <int>[];
+  for (var i = 0; i < pre; i++) {
+    sec.add(oldSec[i]);
+    lvl.add(oldLvl[i]);
+  }
+  for (var i = pre; i < newLines.length - suf; i++) {
+    // a szerkesztés kezdősora megtartja a jelölőjét és szintjét (pl. fejléc után Enter)
+    if (i == pre && pre < oldLines.length) {
+      sec.add(oldSec[pre]);
+      lvl.add(oldLvl[pre]);
+      continue;
+    }
+    final prevLvl = i > 0 ? lvl[i - 1] : 0;
+    final prevSec = i > 0 && sec[i - 1];
+    sec.add(false);
+    lvl.add(prevLvl + (prevSec ? 1 : 0));
+  }
+  // a törölt középső fejlécek alatti tartalom eggyel feljebb kerül
+  final removedHeaders = [
+    for (var i = pre; i < oldLines.length - suf; i++)
+      if (oldSec[i]) i,
+  ];
+  for (var i = 0; i < suf; i++) {
+    final oldIdx = oldLines.length - suf + i;
+    var up = 0;
+    for (final h in removedHeaders) {
+      if (oldLvl[h] < oldLvl[oldIdx]) up++;
+    }
+    sec.add(oldSec[oldIdx]);
+    final nl = oldLvl[oldIdx] - up;
+    lvl.add(nl < 0 ? 0 : nl);
   }
   return (sec: sec, lvl: lvl);
 }
