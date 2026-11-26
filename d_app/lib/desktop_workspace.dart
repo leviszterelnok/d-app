@@ -8,6 +8,8 @@ import "auth/auth_gate.dart";
 import "auth/auth_screens.dart";
 import "cloud/drive_client.dart";
 import "config.dart";
+import "music/music_page.dart";
+import "music/music_widgets.dart";
 import "vim_editor.dart";
 
 // Asztali munkaterület: csoportok, lapok, ablakok (osztott nézet) és a globális vim-sáv.
@@ -26,13 +28,19 @@ import "vim_editor.dart";
 //   Alt+c              az aktuális lap bezárása
 // A Napló egyszerre csak egyszer lehet nyitva. A tabsávon kattintva a lap az aktuális ablakba kerül.
 
-enum _Kind { journal, settings }
+enum _Kind { journal, settings, music }
 
-String _kindTitle(_Kind k) => k == _Kind.journal ? "Napló" : "Beállítások";
+String _kindTitle(_Kind k) => switch (k) {
+      _Kind.journal => "Napló",
+      _Kind.settings => "Beállítások",
+      _Kind.music => "Zene",
+    };
 
-IconData _kindIcon(_Kind k) => k == _Kind.journal
-    ? Icons.menu_book_outlined
-    : Icons.settings_outlined;
+IconData _kindIcon(_Kind k) => switch (k) {
+      _Kind.journal => Icons.menu_book_outlined,
+      _Kind.settings => Icons.settings_outlined,
+      _Kind.music => Icons.music_note_outlined,
+    };
 
 enum _Dir { left, down, up, right }
 
@@ -605,7 +613,6 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final bar = _journalKey.currentState?.buildStatusBar(cs);
     final groups = _groups.values.toList()
       ..sort((a, b) => a.num.compareTo(b.num));
     return Focus(
@@ -630,7 +637,10 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
               ],
             ),
           ),
-          if (bar != null) bar,
+          MusicBottomBar(
+            statusBar: (transparent) => _journalKey.currentState
+                ?.buildStatusBar(cs, transparent: transparent),
+          ),
         ],
       ),
     );
@@ -691,6 +701,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
           onChanged: _onJournalChanged,
           passKeys: () => _winPending,
         ),
+      _Kind.music => MusicPage(drive: widget.drive),
       _Kind.settings => _SettingsPage(
           active: tab.id == _focused,
           sel: _setSel,

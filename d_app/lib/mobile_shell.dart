@@ -7,13 +7,15 @@ import "auth/auth_screens.dart";
 import "cloud/drive_client.dart";
 import "config.dart";
 import "mobile_editor.dart";
+import "music/music_page.dart";
+import "music/music_widgets.dart";
 import "ui.dart";
 
 // Mobil keret: a felső szélen lehúzható parancs menü (Obsidian-szerű),
 // amiből lapot lehet váltani. A napló végig él (IndexedStack), így váltáskor
 // nem töltődik újra és nem vész el a szerkesztés.
 
-enum _Page { journal, settings }
+enum _Page { journal, settings, music }
 
 const double _handleHeight = 26; // a beállítások felső helye
 const double _panelRadius = 18;
@@ -141,8 +143,19 @@ class _MobileShellState extends State<MobileShell>
                 onReconnect: widget.onReconnect,
                 onChangePin: _changePin,
               ),
+              MusicPage(drive: widget.drive),
             ],
           ),
+          // mini lejátszó: a képernyő alján; a billentyűzet alatt és a zene-oldalon
+          // nincs. A zene-oldal saját lejátszó-panelt mutat.
+          if (MediaQuery.viewInsetsOf(context).bottom == 0 &&
+              _page != _Page.music)
+            Positioned(
+              left: 8,
+              right: 8,
+              bottom: MediaQuery.paddingOf(context).bottom + 8,
+              child: MusicMiniBar(onOpen: () => _go(_Page.music)),
+            ),
           // lehúzó zóna: a képernyő felső sávjából indított lehúzás nyitja a
           // menüt; a koppintás átmegy a szövegmezőnek
           Positioned(
@@ -288,6 +301,7 @@ class _MobileShellState extends State<MobileShell>
         mainAxisSize: MainAxisSize.min,
         children: [
           item(Icons.edit_note, "Napló", _Page.journal),
+          item(Icons.music_note_outlined, "Zene", _Page.music),
           item(Icons.settings_outlined, "Beállítások", _Page.settings),
           const Padding(
             padding: EdgeInsets.only(top: 12, bottom: 4),

@@ -1559,7 +1559,8 @@ class VimEditorState extends State<VimEditor> {
   }
 
   // a vim-sáv: a munkaterület a saját alján jeleníti meg
-  Widget buildStatusBar(ColorScheme cs) {
+  // transparent: a háttér nem fed (a zene vizualizátora látszik mögötte)
+  Widget buildStatusBar(ColorScheme cs, {bool transparent = false}) {
     final label = _mqInput ? "INPUT" : _mwFocus ? "VIEW" : switch (_mode) {
       _Mode.insert => "INSERT",
       _Mode.visual => "VISUAL",
@@ -1568,7 +1569,7 @@ class VimEditorState extends State<VimEditor> {
     final style = GoogleFonts.inter(fontSize: 12, color: cs.onSurface);
     return Container(
       height: 24,
-      color: cs.surfaceContainerHighest,
+      color: transparent ? null : cs.surfaceContainerHighest,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: Row(
         children: [
