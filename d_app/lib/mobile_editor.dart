@@ -915,7 +915,9 @@ class _MobileEditorState extends State<MobileEditor>
       },
       child: Scaffold(
         body: TextFieldTapRegion(
+          // expand: a rejtett (Offstage) napló mellett sem zsugorodik 0 méretűre
           child: Stack(
+            fit: StackFit.expand,
             children: [
               Offstage(
                 offstage: showDefine,
