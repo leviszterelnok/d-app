@@ -3,6 +3,7 @@ import "dart:convert";
 import "dart:math" as math;
 
 import "package:flutter/material.dart";
+import "package:flutter/scheduler.dart";
 
 import "cloud/drive_client.dart";
 import "config.dart";
@@ -140,6 +141,15 @@ class _MobileEditorState extends State<MobileEditor>
   Timer? _idleTimer;
 
   void _poke() {
+    // építés / elrendezés közben nem módosítunk állapotot (a görgetés-figyelő
+    // néha ilyenkor szól); ilyenkor a képkocka után futunk
+    if (WidgetsBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _poke();
+      });
+      return;
+    }
     _idleTimer?.cancel();
     _idleTimer = Timer(const Duration(seconds: 2), () {
       if (!mounted) return;
