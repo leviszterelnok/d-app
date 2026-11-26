@@ -438,6 +438,149 @@ class _MobileEditorState extends State<MobileEditor>
     _apply(lines, sec, o);
   }
 
+  // ---- kijelölés menü ----
+
+  // Másolás, Kivágás, Beillesztés + Szekció és Define (kijelölésnél).
+  // Egyedi tálca a D stílusában (sötét, lekerekített, fekete keret).
+  Widget _buildContextMenu(BuildContext ctx, EditableTextState es) {
+    final cs = Theme.of(ctx).colorScheme;
+    final hasSel = !es.textEditingValue.selection.isCollapsed;
+    final entries = <(String, VoidCallback, bool)>[
+      if (es.cutEnabled)
+        ("Kivágás", () => es.cutSelection(SelectionChangedCause.toolbar), false),
+      if (es.copyEnabled)
+        ("Másolás", () => es.copySelection(SelectionChangedCause.toolbar), false),
+      if (es.pasteEnabled)
+        ("Beillesztés", () => es.pasteText(SelectionChangedCause.toolbar), false),
+      if (hasSel) ("Szekció", () => _sectionFromSelection(es), false),
+      if (hasSel)
+        (
+          "Define",
+          () {
+            es.hideToolbar();
+            _notify("Define: hamarosan");
+          },
+          true
+        ),
+    ];
+    final anchors = es.contextMenuAnchors;
+    return TextSelectionToolbar(
+      anchorAbove: anchors.primaryAnchor,
+      anchorBelow: anchors.secondaryAnchor ?? anchors.primaryAnchor,
+      toolbarBuilder: (context, child) => Material(
+        color: cs.surfaceContainerHigh,
+        elevation: 8,
+        shadowColor: Colors.black,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: Colors.black, width: 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: child,
+      ),
+      children: [
+        for (var i = 0; i < entries.length; i++)
+          TextSelectionToolbarTextButton(
+            padding: TextSelectionToolbarTextButton.getPadding(
+                i, entries.length),
+            onPressed: entries[i].$2,
+            child: Text(
+              entries[i].$1,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: entries[i].$3 ? FontWeight.w800 : FontWeight.w500,
+                color: entries[i].$3 ? kAccent : cs.onSurface,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  // A kijelölt sorok elé szekció-sor kerül; a nevet felugró ablak kéri be.
+  Future<void> _sectionFromSelection(EditableTextState es) async {
+    final sel = _ctrl.selection;
+    if (!sel.isValid || sel.isCollapsed) return;
+    es.hideToolbar();
+    final row = _rowOf(sel.start);
+    final name = await _askSectionName();
+    if (name == null || name.isEmpty || !mounted) return;
+    final lines = List.of(_cur.text.split("\n"));
+    final sec = List.of(_cur.sec);
+    if (row >= lines.length) return;
+    var at = row;
+    // ha a fölötte lévő sor nem üres, a szekció elé üres sor kerül
+    if (at > 0 && lines[at - 1].trim().isNotEmpty) {
+      lines.insert(at, "");
+      sec.insert(at, false);
+      at++;
+    }
+    lines.insert(at, name);
+    sec.insert(at, true);
+    _notify("Szekció: $name");
+    _apply(lines, sec, _lineStart(lines, at + 1));
+    _editorFocus.requestFocus();
+  }
+
+  Future<String?> _askSectionName() {
+    final c = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        void ok() => Navigator.of(ctx).pop(c.text.trim());
+        return Dialog(
+          backgroundColor: cs.surfaceContainerHigh,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: const BorderSide(color: Colors.black, width: 1),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text("Új szekció",
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: c,
+                  autofocus: true,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => ok(),
+                  decoration: const InputDecoration(
+                    hintText: "Szekció neve",
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      child: const Text("Mégse"),
+                    ),
+                    TextButton(
+                      onPressed: ok,
+                      child: const Text("Létrehozás",
+                          style: TextStyle(
+                              color: kAccent, fontWeight: FontWeight.w800)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ).whenComplete(() {
+      // a bezáródó ablak még használhatja a vezérlőt
+      Future.delayed(const Duration(milliseconds: 500), c.dispose);
+    });
+  }
+
   // ---- QTask panel ----
 
   void _toggleQ() {
@@ -670,6 +813,7 @@ class _MobileEditorState extends State<MobileEditor>
                     hintText: "Írj ide…",
                   ),
                   onChanged: _onTyped,
+                  contextMenuBuilder: _buildContextMenu,
                 ),
               ),
             ],

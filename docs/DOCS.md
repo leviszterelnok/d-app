@@ -111,6 +111,7 @@ A szerkesztő a Ctrl- és Alt-kombinációkat továbbengedi a munkaterületnek.
 - Parancs menü: a képernyő tetején lévő kis fogantyút (a státuszsor alatt) lehúzva csúszik le. Elemei: Napló, Beállítások. Zárás: koppintás a háttérre, felfelé húzás a menün, vissza gomb, vagy egy elem választása.
 - Beállítások lap: Fiók újrakötése, PIN változtatása (ugyanaz, mint asztalon). A menü itt is elérhető, a „Napló” visszavisz.
 - Tétlenség: görgetéskor és íráskor megjelenik, 2 mp után eltűnik (Obsidian-szerűen) az alsó eszköztár és a bal felső oldalpanel-ikon (még nem csinál semmit, később a fájlok közti mozgás). A `MobileEditor` `active` értesítője (`ValueNotifier<bool>`) viszi a jelzést a keretnek. Az eszköztár a szöveg fölött lebeg (`Stack`), a QTask panel nyitásakor és a hozzáadó mező fókuszánál végig látszik.
+- Kijelölés menü (`_buildContextMenu`): egyedi tálca a D stílusában. Kivágás, Másolás, Beillesztés mindig; kijelöléskor mellé Szekció és Define. A Szekció felugró ablakban kéri a nevet, és a kijelölt sorok elé szúr egy szekció-sort (fölötte üres sor, ha kell). A Define még csak értesítést mutat, a következő lépés.
 - Új lap felvétele: `_Page` enum + elem a `_buildPanel`-ben + elem az `IndexedStack`-ben.
 
 ## Build és futtatás
