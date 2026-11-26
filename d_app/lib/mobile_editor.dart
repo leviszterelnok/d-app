@@ -648,6 +648,25 @@ class _MobileEditorState extends State<MobileEditor>
 
   void _openSidebar() => _setSide(true);
 
+  // Vízszintes húzás: jobbra nyitja az oldalsávot, balra zárja. A figyelő a
+  // legfelső rétegen fut (nem versenyez a görgetéssel és a szöveggel).
+  Offset? _swipeStart;
+
+  void _swipeDown(PointerDownEvent e) => _swipeStart = e.position;
+
+  void _swipeUp(PointerUpEvent e) {
+    final s = _swipeStart;
+    _swipeStart = null;
+    if (s == null) return;
+    final d = e.position - s;
+    if (d.dx.abs() < 70 || d.dx.abs() < 2 * d.dy.abs()) return;
+    if (d.dx > 0 && !_sideOpen && !_qOpen) {
+      _openSidebar();
+    } else if (d.dx < 0 && _sideOpen) {
+      _setSide(false);
+    }
+  }
+
   void _openJournal() {
     setState(() => _viewDefine = null);
     _setSide(false);
@@ -1101,6 +1120,14 @@ class _MobileEditorState extends State<MobileEditor>
                         ),
                     ],
                   ),
+                ),
+              ),
+              // vízszintes húzás figyelője (átlátszó, a legfelső rétegen)
+              Positioned.fill(
+                child: Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerDown: _swipeDown,
+                  onPointerUp: _swipeUp,
                 ),
               ),
             ],

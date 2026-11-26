@@ -5,6 +5,11 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Ha újabb push jön, a régi futás leáll (nem pazarol percet)
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -23,6 +28,16 @@ jobs:
         with:
           channel: stable
           cache: true
+
+      # Pub és Gradle gyorsítótár: második futástól nem tölti le újra a csomagokat
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.pub-cache
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: pub-gradle-${{ runner.os }}-${{ hashFiles('d_app/pubspec.lock', 'd_app/pubspec.yaml') }}
+          restore-keys: pub-gradle-${{ runner.os }}-
 
       # A secret.dart git-ben nincs (gitignore), a GitHub titkos tárolóból hozzuk létre.
       - name: Write secret.dart
@@ -44,7 +59,8 @@ jobs:
 
       - run: flutter pub get
 
-      - run: flutter build apk --release
+      # Csak arm64 (a mai telefonok ~99%-a): a négy ABI fordítása a leglassabb rész
+      - run: flutter build apk --release --target-platform android-arm64
 
       - uses: actions/upload-artifact@v4
         with:

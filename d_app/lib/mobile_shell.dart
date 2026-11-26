@@ -19,6 +19,7 @@ enum _Page { journal, settings, music }
 
 const double _handleHeight = 26; // a beállítások felső helye
 const double _panelRadius = 18;
+const double _menuHeight = 170; // a lehúzott parancs menü magassága (státuszsáv nélkül)
 
 class MobileShell extends StatefulWidget {
   const MobileShell({super.key, required this.drive, required this.onReconnect});
@@ -120,7 +121,7 @@ class _MobileShellState extends State<MobileShell>
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final safeTop = MediaQuery.of(context).padding.top;
-    _extent = safeTop + 170;
+    _extent = safeTop + _menuHeight;
     return PopScope(
       // vissza gomb: előbb a menüt zárja, a beállításokból a naplóra lép
       canPop: !_menuOpen && _page == _Page.journal,
@@ -170,15 +171,14 @@ class _MobileShellState extends State<MobileShell>
               onVerticalDragEnd: _dragEnd,
             ),
           ),
-          // oldalsáv ikon: csak görgetés / írás közben
+          // oldalsáv ikon: a naplón mindig látszik (zárt oldalsáv / menü esetén)
           Positioned(
             left: 6,
             top: safeTop + 4,
             child: ListenableBuilder(
-              listenable: Listenable.merge([_active, _editor.sideOpen, _menu]),
+              listenable: Listenable.merge([_editor.sideOpen, _menu]),
               builder: (_, __) {
-                final show = _active.value &&
-                    !_editor.sideOpen.value &&
+                final show = !_editor.sideOpen.value &&
                     _menu.isDismissed &&
                     _page == _Page.journal;
                 return IgnorePointer(
@@ -265,7 +265,7 @@ class _MobileShellState extends State<MobileShell>
             onTap: () => _go(p),
             child: Ink(
               decoration: selected ? selectedTileDecoration() : null,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               child: Row(
                 children: [
                   Icon(icon,
@@ -288,6 +288,8 @@ class _MobileShellState extends State<MobileShell>
     }
 
     return Container(
+      // rögzített magasság: a lehúzott menü a képernyő felső 170 px-e (+ a státuszsáv)
+      height: safeTop + _menuHeight,
       decoration: BoxDecoration(
         color: cs.surfaceContainerHigh,
         borderRadius:
@@ -296,9 +298,9 @@ class _MobileShellState extends State<MobileShell>
             bottom: BorderSide(color: Colors.white.withValues(alpha: 0.07))),
         boxShadow: softShadow(blur: 34, dy: 12, alpha: 0.55),
       ),
-      padding: EdgeInsets.only(top: safeTop + 10, bottom: 8),
+      padding: EdgeInsets.only(top: safeTop + 12, bottom: 4),
       child: Column(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           item(Icons.edit_note, "Napló", _Page.journal),
           item(Icons.music_note_outlined, "Zene", _Page.music),
