@@ -31,6 +31,13 @@ class _MobileShellState extends State<MobileShell> {
   _Page _page = _Page.journal;
   bool _menuOpen = false;
   double _drag = 0; // a lehúzás összege a fogantyún
+  final ValueNotifier<bool> _active = ValueNotifier(true); // görgetés / írás
+
+  @override
+  void dispose() {
+    _active.dispose();
+    super.dispose();
+  }
 
   void _openMenu() {
     FocusManager.instance.primaryFocus?.unfocus(); // billentyűzet el
@@ -78,7 +85,7 @@ class _MobileShellState extends State<MobileShell> {
           IndexedStack(
             index: _page.index,
             children: [
-              MobileEditor(drive: widget.drive),
+              MobileEditor(drive: widget.drive, active: _active),
               _SettingsView(
                 onReconnect: widget.onReconnect,
                 onChangePin: _changePin,
@@ -113,6 +120,36 @@ class _MobileShellState extends State<MobileShell> {
                   ),
                 ),
               ),
+            ),
+          ),
+          // oldalpanel ikon (még nem csinál semmit): csak görgetés / írás közben
+          Positioned(
+            left: 6,
+            top: safeTop + 4,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _active,
+              builder: (_, active, __) {
+                final show = active && !_menuOpen && _page == _Page.journal;
+                return IgnorePointer(
+                  ignoring: !show,
+                  child: AnimatedOpacity(
+                    opacity: show ? 1 : 0,
+                    duration: const Duration(milliseconds: 200),
+                    child: Material(
+                      color: cs.surfaceContainerHigh.withValues(alpha: 0.85),
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () {}, // később: fájlok közti mozgás
+                        child: const Padding(
+                          padding: EdgeInsets.all(8),
+                          child: Icon(Icons.view_sidebar_outlined, size: 20),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
           ),
           // háttér: koppintásra zár

@@ -81,9 +81,12 @@ class _StyledController extends TextEditingController {
 }
 
 class MobileEditor extends StatefulWidget {
-  const MobileEditor({super.key, required this.drive});
+  const MobileEditor({super.key, required this.drive, this.active});
 
   final DriveClient drive;
+
+  // igaz, amíg görgetsz vagy írsz (a keret ebből mutatja a saját elemeit)
+  final ValueNotifier<bool>? active;
 
   @override
   State<MobileEditor> createState() => _MobileEditorState();
@@ -124,8 +127,33 @@ class _MobileEditorState extends State<MobileEditor>
     _ctrl = _StyledController();
     _cur = const _Snap("", [false], 0);
     _addFocus.addListener(() => setState(() {}));
+    _scroll.addListener(_poke);
+    _editorFocus.addListener(() {
+      if (_editorFocus.hasFocus) _poke();
+    });
     WidgetsBinding.instance.addObserver(this);
     _load();
+    _poke();
+  }
+
+  // Görgetés vagy írás: az eszköztár és a keret elemei megjelennek,
+  // 2 mp tétlenség után eltűnnek (Obsidian-szerűen).
+  bool _chrome = true;
+  Timer? _idleTimer;
+
+  void _poke() {
+    _idleTimer?.cancel();
+    _idleTimer = Timer(const Duration(seconds: 2), () {
+      if (!mounted) return;
+      _setChrome(false);
+    });
+    _setChrome(true);
+  }
+
+  void _setChrome(bool v) {
+    if (_chrome == v && widget.active?.value == v) return;
+    widget.active?.value = v;
+    if (_chrome != v) setState(() => _chrome = v);
   }
 
   // háttérbe kerüléskor (mobilon ez a kilépés) azonnal mentünk
@@ -138,6 +166,7 @@ class _MobileEditorState extends State<MobileEditor>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _saveTimer?.cancel();
+    _idleTimer?.cancel();
     if (_loaded) _flushAll();
     _ctrl.dispose();
     _editorFocus.dispose();
@@ -263,8 +292,8 @@ class _MobileEditorState extends State<MobileEditor>
     double target = top;
     if (caretY < top + 40) {
       target = caretY - 80;
-    } else if (caretY > top + vh - 80) {
-      target = caretY - vh + 120;
+    } else if (caretY > top + vh - 130) {
+      target = caretY - vh + 170; // az eszköztár fölött maradjon
     }
     target = target.clamp(0.0, pos.maxScrollExtent);
     if (target != top) _scroll.jumpTo(target);
@@ -308,6 +337,7 @@ class _MobileEditorState extends State<MobileEditor>
   // ---- állapot ----
 
   void _onTyped(String text) {
+    _poke();
     final now = DateTime.now();
     final sec = _reconcile(_cur.text.split("\n"), _cur.sec, text.split("\n"));
     // 1 mp szünetnél új visszavonási lépés
@@ -519,16 +549,31 @@ class _MobileEditorState extends State<MobileEditor>
       body: TextFieldTapRegion(
         child: Stack(
           children: [
-            Column(
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    controller: _scroll,
-                    child: _buildEditor(cs),
+            SingleChildScrollView(
+              controller: _scroll,
+              child: _buildEditor(cs),
+            ),
+            // eszköztár: a szöveg fölött lebeg, tétlenül lecsúszik és eltűnik
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Builder(builder: (_) {
+                final show = _chrome || _qOpen || _addFocus.hasFocus;
+                return IgnorePointer(
+                  ignoring: !show,
+                  child: AnimatedSlide(
+                    offset: show ? Offset.zero : const Offset(0, 1.3),
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeOut,
+                    child: AnimatedOpacity(
+                      opacity: show ? 1 : 0,
+                      duration: const Duration(milliseconds: 200),
+                      child: _buildToolbar(cs),
+                    ),
                   ),
-                ),
-                _buildToolbar(cs),
-              ],
+                );
+              }),
             ),
             if (_qOpen) ...[
               // a háttérre koppintás bezárja a QTask-ot
@@ -599,7 +644,8 @@ class _MobileEditorState extends State<MobileEditor>
           textDirection: TextDirection.ltr,
         )..layout(maxWidth: innerW < 0 ? 0 : innerW);
         _lastTp = tp;
-        final h = _textTop + tp.height + 40;
+        // alul hely az eszköztárnak, hogy az utolsó sor is kiolvasható legyen
+        final h = _textTop + tp.height + _toolbarHeight + 56;
         return SizedBox(
           width: w,
           height: h,
