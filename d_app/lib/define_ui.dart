@@ -38,13 +38,14 @@ class SectionController extends TextEditingController {
   }
 }
 
-// ---- jelölés a naplóban: színes vonal balra, két pötty a végein ----
+// ---- jelölés a naplóban ----
+// Többsoros tartomány: szaggatott vonal balra, a kezdő karakter fölött és a záró
+// karakter alatt egy-egy pötty. Egysoros tartomány: aláhúzás a tartomány színével.
 
 class DefineMark {
-  const DefineMark(this.top, this.bottom, this.color);
+  const DefineMark(this.boxes, this.color);
 
-  final double top;
-  final double bottom;
+  final List<Rect> boxes; // a tartomány sorainak dobozai (a rajzoló terében)
   final Color color;
 }
 
@@ -53,20 +54,46 @@ class DefinePainter extends CustomPainter {
 
   final List<DefineMark> marks;
 
+  void _dashed(Canvas c, double x, double y0, double y1, Paint p) {
+    const on = 5.0;
+    const off = 4.0;
+    var y = y0;
+    while (y < y1) {
+      c.drawLine(Offset(x, y), Offset(x, math.min(y + on, y1)), p);
+      y += on + off;
+    }
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
-    const x = 7.0;
     for (final m in marks) {
-      final line = Paint()
+      if (m.boxes.isEmpty) continue;
+      final first = m.boxes.first;
+      final last = m.boxes.last;
+      var left = first.left;
+      var right = first.right;
+      var top = first.top;
+      var bottom = first.bottom;
+      for (final b in m.boxes) {
+        left = math.min(left, b.left);
+        right = math.max(right, b.right);
+        top = math.min(top, b.top);
+        bottom = math.max(bottom, b.bottom);
+      }
+      final single = m.boxes.every((b) => (b.top - first.top).abs() < 2);
+      final paint = Paint()
         ..color = m.color
-        ..strokeWidth = 3
+        ..strokeWidth = single ? 2.5 : 2.2
         ..strokeCap = StrokeCap.round;
-      final dot = Paint()..color = m.color;
-      final top = m.top + 5;
-      final bottom = math.max(top, m.bottom - 5);
-      canvas.drawLine(Offset(x, top), Offset(x, bottom), line);
-      canvas.drawCircle(Offset(x, top), 4, dot);
-      canvas.drawCircle(Offset(x, bottom), 4, dot);
+      if (single) {
+        final y = bottom - 2;
+        canvas.drawLine(Offset(left, y), Offset(right, y), paint);
+      } else {
+        _dashed(canvas, 7, top + 2, bottom - 2, paint);
+        final dot = Paint()..color = m.color;
+        canvas.drawCircle(Offset(first.left, first.top + 3), 3.5, dot);
+        canvas.drawCircle(Offset(last.right, last.bottom - 3), 3.5, dot);
+      }
     }
   }
 
@@ -376,8 +403,8 @@ class _TagEditorState extends State<TagEditor> {
 
 // ---- létrehozó ablak (lent felugró) ----
 
-Future<DefineRequest?> showDefineSheet(
-    BuildContext context, DefineStore store) {
+Future<DefineRequest?> showDefineSheet(BuildContext context, DefineStore store,
+    {String initialPath = ""}) {
   final cs = Theme.of(context).colorScheme;
   return showModalBottomSheet<DefineRequest>(
     context: context,
@@ -389,22 +416,24 @@ Future<DefineRequest?> showDefineSheet(
     ),
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-      child: _DefineSheet(store: store),
+      child: _DefineSheet(store: store, initialPath: initialPath),
     ),
   );
 }
 
 class _DefineSheet extends StatefulWidget {
-  const _DefineSheet({required this.store});
+  const _DefineSheet({required this.store, this.initialPath = ""});
 
   final DefineStore store;
+  final String initialPath;
 
   @override
   State<_DefineSheet> createState() => _DefineSheetState();
 }
 
 class _DefineSheetState extends State<_DefineSheet> {
-  final TextEditingController _path = TextEditingController();
+  late final TextEditingController _path =
+      TextEditingController(text: widget.initialPath);
   int _color = kDefineColors[0];
   final List<String> _tags = [];
   String? _error;
@@ -566,7 +595,8 @@ class DefineSidebar extends StatefulWidget {
     required this.activeId,
     required this.onOpenJournal,
     required this.onOpenDefine,
-    required this.onDelete,
+    required this.onMenu,
+    required this.onNew,
   });
 
   final DefineStore store;
@@ -574,7 +604,8 @@ class DefineSidebar extends StatefulWidget {
   final String? activeId;
   final VoidCallback onOpenJournal;
   final ValueChanged<DefineItem> onOpenDefine;
-  final ValueChanged<DefineItem> onDelete;
+  final ValueChanged<DefineItem> onMenu; // hosszú nyomás
+  final VoidCallback onNew; // új define a naplón kívül
 
   @override
   State<DefineSidebar> createState() => _DefineSidebarState();
@@ -620,7 +651,7 @@ class _DefineSidebarState extends State<DefineSidebar> {
                     open ? _collapsed.add(c.path) : _collapsed.remove(c.path));
               }
             },
-            onLongPress: item == null ? null : () => widget.onDelete(item),
+            onLongPress: item == null ? null : () => widget.onMenu(item),
             child: Ink(
               decoration: active ? selectedTileDecoration() : null,
               height: 42,
@@ -709,9 +740,16 @@ class _DefineSidebarState extends State<DefineSidebar> {
                   Icon(Icons.account_tree_outlined,
                       size: 20, color: cs.onSurfaceVariant),
                   const SizedBox(width: 10),
-                  const Text("Define",
-                      style:
-                          TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                  const Expanded(
+                    child: Text("Define",
+                        style: TextStyle(
+                            fontSize: 20, fontWeight: FontWeight.w700)),
+                  ),
+                  IconButton(
+                    tooltip: "Új define (a naplón kívül)",
+                    icon: const Icon(Icons.add_circle_outline),
+                    onPressed: widget.onNew,
+                  ),
                 ],
               ),
             ),
@@ -781,9 +819,9 @@ class DefineView extends StatefulWidget {
     super.key,
     required this.item,
     required this.store,
-    required this.lines,
+    required this.text,
     required this.sec,
-    required this.def,
+    required this.ranges,
     required this.scroll,
     required this.menuBuilder,
     required this.onEdit,
@@ -793,13 +831,13 @@ class DefineView extends StatefulWidget {
 
   final DefineItem item;
   final DefineStore store;
-  final List<String> lines; // a teljes napló sorai
-  final List<bool> sec;
-  final List<String> def;
+  final String text; // a teljes napló szövege
+  final List<bool> sec; // soronként
+  final List<DefRange> ranges;
   final ScrollController scroll;
   final EditableTextContextMenuBuilder menuBuilder;
-  final void Function(String partId, int run, String text) onEdit;
-  final ValueChanged<int> onJump; // a napló sora
+  final void Function(String partId, String text) onEdit; // naplóbeli rész
+  final ValueChanged<int> onJump; // a napló karakter-pozíciója
   final VoidCallback onActivity;
 
   @override
@@ -841,10 +879,19 @@ class _DefineViewState extends State<DefineView> {
     final store = widget.store;
     final divider = Container(height: 1.5, color: Colors.white.withValues(alpha: 0.16));
 
+    // a rész helye a naplóban (null: önálló szöveg, vagy nincs tartománya)
+    DefRange? rangeOf(DefinePart p) {
+      if (p.text != null) return null;
+      for (final r in widget.ranges) {
+        if (r.id == p.id) return r;
+      }
+      return null;
+    }
+
     int? lastStart;
     for (final p in item.parts) {
-      final runs = runsForPart(widget.def, p.id);
-      if (runs.isNotEmpty) lastStart = runs.first.$1;
+      final r = rangeOf(p);
+      if (r != null) lastStart = r.start;
     }
 
     // a fejléc a define színével enyhén átitatva
@@ -910,7 +957,7 @@ class _DefineViewState extends State<DefineView> {
 
     for (var pi = 0; pi < item.parts.length; pi++) {
       final part = item.parts[pi];
-      final runs = runsForPart(widget.def, part.id);
+      final range = rangeOf(part);
       if (pi > 0) children.add(divider);
       // a rész tagjei
       children.add(Container(
@@ -940,48 +987,65 @@ class _DefineViewState extends State<DefineView> {
                 },
               ),
             ),
-            if (item.parts.length > 1 && runs.isNotEmpty)
+            if (item.parts.length > 1 && range != null)
               IconButton(
                 tooltip: "Ugrás a naplóban",
                 visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.north_east, size: 20),
-                onPressed: () => widget.onJump(runs.first.$1),
+                onPressed: () => widget.onJump(range.start),
               ),
           ],
         ),
       ));
-      if (runs.isEmpty) {
+      // a rész szövege: önálló (saját) vagy a napló tartománya
+      final own = part.text != null;
+      if (!own && range == null) {
         children.add(Padding(
           padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
           child: Text("(üres)", style: TextStyle(color: cs.onSurfaceVariant)),
         ));
         continue;
       }
-      for (var ri = 0; ri < runs.length; ri++) {
-        final (s, e) = runs[ri];
-        if (ri > 0) {
-          children.add(Divider(height: 1, color: cs.outlineVariant));
-        }
-        final text = widget.lines.sublist(s, e).join("\n");
-        final c = _ctrlFor("${part.id}#$ri", text, widget.sec.sublist(s, e),
-            cs.onSurface);
-        children.add(TextField(
-          controller: c,
-          maxLines: null,
-          scrollPhysics: const NeverScrollableScrollPhysics(),
-          keyboardType: TextInputType.multiline,
-          style: kEditorTextStyle,
-          contextMenuBuilder: widget.menuBuilder,
-          decoration: const InputDecoration(
-            border: InputBorder.none,
-            contentPadding: EdgeInsets.fromLTRB(18, 14, 18, 14),
-          ),
-          onChanged: (t) {
-            widget.onActivity();
-            widget.onEdit(part.id, ri, t);
-          },
-        ));
+      final String segText;
+      final List<bool> segSec;
+      if (own) {
+        segText = part.text!;
+        segSec = const [false];
+      } else {
+        final r = range!;
+        final s0 = math.min(r.start, widget.text.length);
+        final e0 = math.min(r.end, widget.text.length);
+        segText = widget.text.substring(s0, e0);
+        final row0 = "\n".allMatches(widget.text.substring(0, s0)).length;
+        final cnt = "\n".allMatches(segText).length + 1;
+        segSec = [
+          for (var i = 0; i < cnt; i++) row0 + i < widget.sec.length && widget.sec[row0 + i],
+        ];
       }
+      final c = _ctrlFor(part.id, segText, segSec, cs.onSurface);
+      children.add(TextField(
+        controller: c,
+        maxLines: null,
+        scrollPhysics: const NeverScrollableScrollPhysics(),
+        keyboardType: TextInputType.multiline,
+        style: kEditorTextStyle,
+        contextMenuBuilder: widget.menuBuilder,
+        decoration: InputDecoration(
+          border: InputBorder.none,
+          hintText: "Írj ide…",
+          hintStyle: TextStyle(color: cs.onSurfaceVariant),
+          contentPadding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+        ),
+        onChanged: (t) {
+          widget.onActivity();
+          if (own) {
+            part.text = t;
+            store.changed();
+          } else {
+            widget.onEdit(part.id, t);
+          }
+        },
+      ));
     }
 
     // az egész egy emelt kártya, mögötte a naplóval azonos háttér

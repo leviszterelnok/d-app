@@ -15,7 +15,7 @@ import "ui.dart";
 
 enum _Page { journal, settings }
 
-const double _handleHeight = 26;
+const double _handleHeight = 26; // a beállítások felső helye
 const double _panelRadius = 18;
 
 class MobileShell extends StatefulWidget {
@@ -28,32 +28,78 @@ class MobileShell extends StatefulWidget {
   State<MobileShell> createState() => _MobileShellState();
 }
 
-class _MobileShellState extends State<MobileShell> {
+class _MobileShellState extends State<MobileShell>
+    with SingleTickerProviderStateMixin {
   _Page _page = _Page.journal;
-  bool _menuOpen = false;
-  double _drag = 0; // a lehúzás összege a fogantyún
+  // 0 = zárva, 1 = teljesen lent; húzás közben az ujjat követi
+  late final AnimationController _menu = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 280),
+  );
+  double _extent = 190; // a panel becsült magassága az ujj követéséhez
   final ValueNotifier<bool> _active = ValueNotifier(true); // görgetés / írás
   final MobileEditorController _editor = MobileEditorController();
 
+  bool get _menuOpen => !_menu.isDismissed;
+
+  @override
+  void initState() {
+    super.initState();
+    _menu.addStatusListener((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
   @override
   void dispose() {
+    _menu.dispose();
     _active.dispose();
     _editor.dispose();
     super.dispose();
   }
 
-  void _openMenu() {
-    FocusManager.instance.primaryFocus?.unfocus(); // billentyűzet el
-    setState(() => _menuOpen = true);
+  void _settle(bool open, {double velocity = 0}) {
+    final remaining = open ? 1 - _menu.value : _menu.value;
+    final ms = (120 + 220 * remaining).round();
+    _menu.animateTo(
+      open ? 1 : 0,
+      duration: Duration(milliseconds: ms),
+      curve: open ? Curves.easeOutCubic : Curves.easeInCubic,
+    );
   }
 
-  void _closeMenu() => setState(() => _menuOpen = false);
+  void _openMenu() {
+    FocusManager.instance.primaryFocus?.unfocus(); // billentyűzet el
+    _settle(true);
+  }
+
+  void _closeMenu() => _settle(false);
+
+  // húzás: a panel követi az ujjat, elengedéskor a sebesség / a távolság dönt
+  void _dragStart(DragStartDetails d) {
+    _menu.stop();
+    if (_menu.isDismissed) FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  void _dragUpdate(DragUpdateDetails d) {
+    final v = _menu.value + d.delta.dy / _extent;
+    _menu.value = v < 0 ? 0 : (v > 1 ? 1 : v);
+  }
+
+  void _dragEnd(DragEndDetails d) {
+    final v = d.primaryVelocity ?? 0;
+    if (v > 350) {
+      _settle(true);
+    } else if (v < -350) {
+      _settle(false);
+    } else {
+      _settle(_menu.value > 0.4);
+    }
+  }
 
   void _go(_Page p) {
-    setState(() {
-      _page = p;
-      _menuOpen = false;
-    });
+    setState(() => _page = p);
+    _closeMenu();
   }
 
   void _changePin() {
@@ -72,6 +118,7 @@ class _MobileShellState extends State<MobileShell> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final safeTop = MediaQuery.of(context).padding.top;
+    _extent = safeTop + 170;
     return PopScope(
       // vissza gomb: előbb a menüt zárja, a beállításokból a naplóra lép
       canPop: !_menuOpen && _page == _Page.journal,
@@ -96,29 +143,18 @@ class _MobileShellState extends State<MobileShell> {
               ),
             ],
           ),
-          // lehúzó fogantyú: csak a függőleges húzást figyeli, a koppintás
-          // átmegy a szövegmezőnek
+          // lehúzó zóna: a képernyő felső sávjából indított lehúzás nyitja a
+          // menüt; a koppintás átmegy a szövegmezőnek
           Positioned(
             left: 0,
             right: 0,
-            top: safeTop,
-            height: _handleHeight,
+            top: 0,
+            height: safeTop + 64,
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
-              onVerticalDragStart: (_) => _drag = 0,
-              onVerticalDragUpdate: (d) {
-                _drag += d.delta.dy;
-                if (_drag > 28 && !_menuOpen) _openMenu();
-              },
-              child: IgnorePointer(
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: const Padding(
-                    padding: EdgeInsets.only(top: 6),
-                    child: GrabHandle(),
-                  ),
-                ),
-              ),
+              onVerticalDragStart: _dragStart,
+              onVerticalDragUpdate: _dragUpdate,
+              onVerticalDragEnd: _dragEnd,
             ),
           ),
           // oldalsáv ikon: csak görgetés / írás közben
@@ -126,11 +162,11 @@ class _MobileShellState extends State<MobileShell> {
             left: 6,
             top: safeTop + 4,
             child: ListenableBuilder(
-              listenable: Listenable.merge([_active, _editor.sideOpen]),
+              listenable: Listenable.merge([_active, _editor.sideOpen, _menu]),
               builder: (_, __) {
                 final show = _active.value &&
                     !_editor.sideOpen.value &&
-                    !_menuOpen &&
+                    _menu.isDismissed &&
                     _page == _Page.journal;
                 return IgnorePointer(
                   ignoring: !show,
@@ -162,35 +198,42 @@ class _MobileShellState extends State<MobileShell> {
               },
             ),
           ),
-          // háttér: koppintásra zár
-          if (_menuOpen)
-            Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: _closeMenu,
-                child: const ColoredBox(color: Color(0x73000000)),
-              ),
-            ),
-          // a lecsúszó parancs menü
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            child: IgnorePointer(
-              ignoring: !_menuOpen,
-              child: AnimatedSlide(
-                offset: _menuOpen ? Offset.zero : const Offset(0, -1.2),
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                child: GestureDetector(
-                  // felfelé húzásra zár
-                  onVerticalDragUpdate: (d) {
-                    if (d.delta.dy < -6) _closeMenu();
-                  },
-                  child: _buildPanel(cs, safeTop),
-                ),
-              ),
-            ),
+          // háttér + a lecsúszó parancs menü: az animáció értéke követi az ujjat
+          AnimatedBuilder(
+            animation: _menu,
+            builder: (ctx, _) {
+              final t = _menu.value;
+              if (t <= 0) return const SizedBox.shrink();
+              return Stack(
+                children: [
+                  Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _closeMenu,
+                      onVerticalDragStart: _dragStart,
+                      onVerticalDragUpdate: _dragUpdate,
+                      onVerticalDragEnd: _dragEnd,
+                      child: ColoredBox(
+                          color: Colors.black.withValues(alpha: 0.5 * t)),
+                    ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    child: FractionalTranslation(
+                      translation: Offset(0, -(1 - t) * 1.02),
+                      child: GestureDetector(
+                        onVerticalDragStart: _dragStart,
+                        onVerticalDragUpdate: _dragUpdate,
+                        onVerticalDragEnd: _dragEnd,
+                        child: _buildPanel(cs, safeTop),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ],
       ),

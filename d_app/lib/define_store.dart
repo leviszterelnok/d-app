@@ -27,10 +27,72 @@ String newDefineId(String prefix) =>
     "${(_idCounter++).toRadixString(36)}";
 
 class DefinePart {
-  DefinePart(this.id, [List<String>? tags]) : tags = tags ?? [];
+  DefinePart(this.id, [List<String>? tags, this.text]) : tags = tags ?? [];
 
   final String id;
   final List<String> tags;
+
+  // Saját szöveg: ha nem null, a rész nincs a naplóban (önálló szöveg).
+  // Ha null, a naplóbeli tartomány (DefRange) adja a tartalmát.
+  String? text;
+}
+
+// Egy rész helye a naplóban: [start, end) karakter-tartomány.
+class DefRange {
+  const DefRange(this.id, this.start, this.end);
+
+  final String id;
+  final int start;
+  final int end;
+}
+
+// A napló szövegének változásakor a tartományok követik a szöveget.
+// A közös előtag és utótag alapján megkeresi a lecserélt részt, a határok
+// ennek megfelelően mozognak:
+// - a tartományon belüli szerkesztés bővíti / szűkíti;
+// - a szélére (a kezdete elé vagy a vége mögé) írt szöveg kívül marad.
+List<DefRange> shiftRanges(String o, String n, List<DefRange> rs) {
+  if (rs.isEmpty || o == n) return rs;
+  final m = o.length < n.length ? o.length : n.length;
+  var pre = 0;
+  while (pre < m && o.codeUnitAt(pre) == n.codeUnitAt(pre)) {
+    pre++;
+  }
+  var suf = 0;
+  while (suf < m - pre &&
+      o.codeUnitAt(o.length - 1 - suf) == n.codeUnitAt(n.length - 1 - suf)) {
+    suf++;
+  }
+  return shiftRangesAt(pre, o.length - suf - pre, n.length - suf - pre, rs);
+}
+
+// A [pos, pos+oldLen) szöveg helyére newLen hosszú szöveg került.
+List<DefRange> shiftRangesAt(
+    int pos, int oldLen, int newLen, List<DefRange> rs) {
+  final oldEnd = pos + oldLen;
+  final newEnd = pos + newLen;
+  final delta = newLen - oldLen;
+  int map(int x, bool isStart) {
+    if (oldLen == 0) {
+      // tiszta beszúrás
+      if (x < pos) return x;
+      if (x > pos) return x + delta;
+      return isStart ? newEnd : pos;
+    }
+    if (x <= pos) return x;
+    if (x >= oldEnd) return x + delta;
+    return isStart ? pos : newEnd;
+  }
+
+  return [
+    for (final r in rs)
+      () {
+        final s = map(r.start, true);
+        var e = map(r.end, false);
+        if (e < s) e = s;
+        return DefRange(r.id, s, e);
+      }(),
+  ];
 }
 
 class DefineItem {
@@ -78,25 +140,6 @@ class DefineRequest {
       .where((e) => e.isNotEmpty)
       .toList();
   return (segs.join("/"), isList);
-}
-
-// Egy rész sorainak összefüggő szakaszai (kezdet, vég: kizáró).
-List<(int, int)> runsForPart(List<String> def, String partId) {
-  final out = <(int, int)>[];
-  var i = 0;
-  while (i < def.length) {
-    if (def[i] != partId) {
-      i++;
-      continue;
-    }
-    var j = i;
-    while (j + 1 < def.length && def[j + 1] == partId) {
-      j++;
-    }
-    out.add((i, j + 1));
-    i = j + 1;
-  }
-  return out;
 }
 
 // Fuzzy találati pontszám: minél nagyobb, annál jobban illik.
@@ -155,8 +198,11 @@ class DefineStore extends ChangeNotifier {
   }
 
   // Új define, vagy új rész egy meglévőhöz. `added`: meglévőhöz adtunk.
-  ({DefineItem item, DefinePart part, bool added}) apply(DefineRequest r) {
-    final part = DefinePart(newDefineId("p"), List.of(r.tags));
+  // standalone: a rész nincs a naplóban, saját (üres) szöveget kap.
+  ({DefineItem item, DefinePart part, bool added}) apply(DefineRequest r,
+      {bool standalone = false}) {
+    final part = DefinePart(
+        newDefineId("p"), List.of(r.tags), standalone ? "" : null);
     tags.addAll(r.tags);
     final existing = byPath(r.path);
     if (existing != null) {
@@ -197,7 +243,12 @@ class DefineStore extends ChangeNotifier {
               "list": e.isList,
               "color": e.color,
               "parts": [
-                for (final p in e.parts) {"id": p.id, "tags": p.tags},
+                for (final p in e.parts)
+                  {
+                    "id": p.id,
+                    "tags": p.tags,
+                    if (p.text != null) "text": p.text,
+                  },
               ],
             },
         ],
@@ -219,6 +270,7 @@ class DefineStore extends ChangeNotifier {
             DefinePart(
               p["id"] as String,
               List<String>.from(p["tags"] as List? ?? const []),
+              p["text"] as String?,
             ),
         ],
       ));

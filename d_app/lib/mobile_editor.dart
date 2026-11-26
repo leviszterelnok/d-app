@@ -41,15 +41,15 @@ class _MqItem {
   final String base;
 }
 
-// egy állapot-pillanatkép: szöveg, szekció-jelölők és define-rész azonosítók
-// soronként ("" = nincs), kurzor
+// egy állapot-pillanatkép: szöveg, szekció-jelölők soronként, a define-részek
+// karakter-tartományai, kurzor
 class _Snap {
-  const _Snap(this.text, this.sec, this.offset, this.def);
+  const _Snap(this.text, this.sec, this.offset, this.ranges);
 
   final String text;
   final List<bool> sec;
   final int offset;
-  final List<String> def;
+  final List<DefRange> ranges;
 }
 
 // bal felső (most: felső középső) értesítés, 1.5 mp-ig látszik
@@ -122,7 +122,7 @@ class _MobileEditorState extends State<MobileEditor>
   void initState() {
     super.initState();
     _ctrl = SectionController();
-    _cur = const _Snap("", [false], 0, [""]);
+    _cur = const _Snap("", [false], 0, []);
     _addFocus.addListener(() => setState(() {}));
     _store.addListener(_onStoreChanged);
     widget.controller?.openSidebar = _openSidebar;
@@ -198,11 +198,13 @@ class _MobileEditorState extends State<MobileEditor>
       for (var i = 0; i < lines.length; i++)
         i < _cur.sec.length && _cur.sec[i],
     ];
-    final def = [
-      for (var i = 0; i < lines.length; i++)
-        i < _cur.def.length ? _cur.def[i] : "",
-    ];
-    return jsonEncode({"lines": lines, "sec": sec, "def": def});
+    return jsonEncode({
+      "lines": lines,
+      "sec": sec,
+      "ranges": [
+        for (final r in _cur.ranges) {"id": r.id, "s": r.start, "e": r.end},
+      ],
+    });
   }
 
   String _qtaskJson() => jsonEncode([
@@ -225,11 +227,33 @@ class _MobileEditorState extends State<MobileEditor>
         final s = sec.length == lines.length
             ? sec
             : List<bool>.filled(lines.length, false);
-        final defRaw = m["def"] as List?;
-        final def = defRaw != null && defRaw.length == lines.length
-            ? List<String>.from(defRaw)
-            : List<String>.filled(lines.length, "");
-        _cur = _Snap(text, s, 0, def);
+        final ranges = <DefRange>[];
+        if (m["ranges"] is List) {
+          for (final r in m["ranges"] as List) {
+            ranges.add(DefRange(r["id"] as String, r["s"] as int, r["e"] as int));
+          }
+        } else if (m["def"] is List && (m["def"] as List).length == lines.length) {
+          // régi, soronkénti jelölés: a rész első összefüggő sorai lesznek a tartomány
+          final def = List<String>.from(m["def"] as List);
+          var off = 0;
+          final starts = <int>[];
+          for (final l in lines) {
+            starts.add(off);
+            off += l.length + 1;
+          }
+          final seen = <String>{};
+          for (var i = 0; i < lines.length; i++) {
+            final id = def[i];
+            if (id.isEmpty || seen.contains(id)) continue;
+            seen.add(id);
+            var j = i;
+            while (j + 1 < lines.length && def[j + 1] == id) {
+              j++;
+            }
+            ranges.add(DefRange(id, starts[i], starts[j] + lines[j].length));
+          }
+        }
+        _cur = _Snap(text, s, 0, ranges);
         _ctrl.sec = s;
         _ctrl.value = TextEditingValue(text: text);
       }
@@ -364,46 +388,6 @@ class _MobileEditorState extends State<MobileEditor>
     return sec;
   }
 
-  // Define-jelölők soronként. Ahol a sorok száma változik, a változott részen
-  // kívüli sorok jelölése marad. Az új sorok a lecserélt sorok jelölését kapják
-  // (a define-on belüli szerkesztés bővíti); tiszta beszúrás csak akkor örököl,
-  // ha fölötte és alatta ugyanaz a rész van (a rész szélére írva nem bővül).
-  List<String> _reconDef(
-      List<String> oldL, List<String> oldD, List<String> newL) {
-    if (oldD.length != oldL.length) oldD = List.filled(oldL.length, "");
-    if (oldL.length == newL.length) return List.of(oldD);
-    var pre = 0;
-    while (pre < oldL.length && pre < newL.length && oldL[pre] == newL[pre]) {
-      pre++;
-    }
-    var suf = 0;
-    while (suf < oldL.length - pre &&
-        suf < newL.length - pre &&
-        oldL[oldL.length - 1 - suf] == newL[newL.length - 1 - suf]) {
-      suf++;
-    }
-    final oldEnd = oldL.length - suf;
-    final newEnd = newL.length - suf;
-    var fill = "";
-    if (oldEnd > pre) {
-      for (var i = pre; i < oldEnd; i++) {
-        if (oldD[i].isNotEmpty) {
-          fill = oldD[i];
-          break;
-        }
-      }
-    } else {
-      final prev = pre > 0 ? oldD[pre - 1] : "";
-      final next = suf > 0 ? oldD[oldL.length - suf] : "";
-      fill = prev == next ? prev : "";
-    }
-    return [
-      ...oldD.sublist(0, pre),
-      for (var i = pre; i < newEnd; i++) fill,
-      ...oldD.sublist(oldL.length - suf),
-    ];
-  }
-
   void _onStoreChanged() {
     if (_loaded) _scheduleSave();
     if (mounted) setState(() {});
@@ -417,14 +401,14 @@ class _MobileEditorState extends State<MobileEditor>
     final oldLines = _cur.text.split("\n");
     final newLines = text.split("\n");
     final sec = _reconcile(oldLines, _cur.sec, newLines);
-    final def = _reconDef(oldLines, _cur.def, newLines);
+    final ranges = shiftRanges(_cur.text, text, _cur.ranges);
     // 1 mp szünetnél új visszavonási lépés
     if (now.difference(_lastEdit) > const Duration(seconds: 1)) {
       _undo.add(_cur);
       _redo.clear();
     }
     _lastEdit = now;
-    _cur = _Snap(text, sec, _offset, def);
+    _cur = _Snap(text, sec, _offset, ranges);
     _ctrl.sec = sec;
     setState(() {});
     _afterChange();
@@ -432,14 +416,14 @@ class _MobileEditorState extends State<MobileEditor>
 
   // programozott változtatás: visszavonható lépés
   void _apply(List<String> lines, List<bool> sec, int offset,
-      {List<String>? def}) {
-    def ??= _reconDef(_cur.text.split("\n"), _cur.def, lines);
+      {List<DefRange>? ranges}) {
+    ranges ??= shiftRanges(_cur.text, lines.join("\n"), _cur.ranges);
     _undo.add(_cur);
     _redo.clear();
     _lastEdit = DateTime.fromMillisecondsSinceEpoch(0);
     final text = lines.join("\n");
     final o = _clampInt(offset, 0, text.length);
-    _cur = _Snap(text, sec, o, def);
+    _cur = _Snap(text, sec, o, ranges);
     _ctrl.sec = sec;
     _ctrl.value = TextEditingValue(
       text: text,
@@ -569,30 +553,91 @@ class _MobileEditorState extends State<MobileEditor>
 
   // ---- define ----
 
-  // A kijelölt sorok define-hoz kötése: a felugró ablak kéri a path-ot, színt,
-  // tageket; a sorok megkapják a rész azonosítóját (a szöveg nem változik).
+  // A kijelölt szöveg (karakterről karakterre) define-hoz kötése: a felugró ablak
+  // kéri a path-ot, színt, tageket; a napló szövege nem változik, csak a
+  // tartomány kerül a nyilvántartásba.
   Future<void> _defineFromSelection(EditableTextState es) async {
     final sel = _ctrl.selection;
     if (!sel.isValid || sel.isCollapsed) return;
     es.hideToolbar();
     final text = _ctrl.text;
-    // ha a kijelölés sor elején ér véget, az a sor már nem tartozik bele
-    final endOff = text[sel.end - 1] == "\n" ? sel.end - 1 : sel.end;
-    final r0 = _rowOf(sel.start);
-    final r1 = _rowOf(endOff < sel.start ? sel.start : endOff);
+    var st = sel.start;
+    var en = sel.end;
+    // a kezdő / záró sortörés nem tartozik bele
+    while (en > st && text[en - 1] == "\n") {
+      en--;
+    }
+    while (st < en && text[st] == "\n") {
+      st++;
+    }
+    if (en <= st) return;
     final req = await showDefineSheet(context, _store);
     if (req == null || !mounted) return;
     final res = _store.apply(req);
-    final lines = List.of(_cur.text.split("\n"));
-    final sec = List.of(_cur.sec);
-    final def = List.of(_cur.def);
-    for (var i = r0; i <= r1 && i < def.length; i++) {
-      def[i] = res.part.id;
-    }
-    _apply(lines, sec, sel.end, def: def);
+    _apply(List.of(_cur.text.split("\n")), List.of(_cur.sec), sel.end,
+        ranges: [..._cur.ranges, DefRange(res.part.id, st, en)]);
     _notify(res.added
         ? "Hozzáadva: ${res.item.name}"
         : "Define létrejött: ${res.item.name}");
+  }
+
+  // Önálló define / új lista-elem: nincs a naplóban, saját szöveget kap.
+  Future<void> _newStandalone({String initialPath = ""}) async {
+    final req = await showDefineSheet(context, _store, initialPath: initialPath);
+    if (req == null || !mounted) return;
+    final res = _store.apply(req, standalone: true);
+    _notify(res.added
+        ? "Hozzáadva: ${res.item.name}"
+        : "Define létrejött: ${res.item.name}");
+    _openDefine(res.item);
+  }
+
+  // hosszú nyomás az oldalsáv elemén
+  Future<void> _itemMenu(DefineItem item) async {
+    final cs = Theme.of(context).colorScheme;
+    Widget tile(IconData icon, String label, String id, BuildContext ctx) =>
+        ListTile(
+          leading: Icon(icon),
+          title: Text(label),
+          onTap: () => Navigator.of(ctx).pop(id),
+        );
+    final act = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: cs.surfaceContainerHigh,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(top: 10, bottom: 8),
+              child: GrabHandle(),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 6, 20, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(item.name,
+                    style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.w700)),
+              ),
+            ),
+            if (item.isList)
+              tile(Icons.add, "Új elem hozzáadása", "add", ctx),
+            tile(Icons.delete_outline, "Törlés", "delete", ctx),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (act == "add") {
+      _newStandalone(initialPath: item.path);
+    } else if (act == "delete") {
+      _confirmDelete(item);
+    }
   }
 
   void _setSide(bool v) {
@@ -623,11 +668,9 @@ class _MobileEditorState extends State<MobileEditor>
     });
   }
 
-  // ugrás a naplóban a megadott sorra
-  void _jumpToJournal(int row) {
-    final lines = _cur.text.split("\n");
-    final r = _clampInt(row, 0, lines.length - 1);
-    final off = _lineStart(lines, r);
+  // ugrás a naplóban a megadott karakter-pozícióra
+  void _jumpToJournal(int offset) {
+    final off = _clampInt(offset, 0, _cur.text.length);
     setState(() => _viewDefine = null);
     _ctrl.selection = TextSelection.collapsed(offset: off);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -640,36 +683,51 @@ class _MobileEditorState extends State<MobileEditor>
     });
   }
 
-  // a define nézetében szerkesztett szakasz visszaírása a naplóba
-  void _onSegmentEdit(String partId, int runIdx, String text) {
-    final oldLines = _cur.text.split("\n");
-    final oldSec = _cur.sec;
-    final oldDef = _cur.def;
-    final runs = runsForPart(oldDef, partId);
-    if (runIdx >= runs.length) return;
-    final (s, e) = runs[runIdx];
-    final newSeg = text.split("\n");
-    final newSegSec =
-        _reconcile(oldLines.sublist(s, e), oldSec.sublist(s, e), newSeg);
-    final lines = [...oldLines.sublist(0, s), ...newSeg, ...oldLines.sublist(e)];
-    final sec = [...oldSec.sublist(0, s), ...newSegSec, ...oldSec.sublist(e)];
-    final def = [
-      ...oldDef.sublist(0, s),
-      for (var i = 0; i < newSeg.length; i++) partId,
-      ...oldDef.sublist(e),
+  // a define nézetében szerkesztett szöveg visszaírása a naplóba
+  void _onSegmentEdit(String partId, String text) {
+    final oldText = _cur.text;
+    DefRange? r;
+    for (final x in _cur.ranges) {
+      if (x.id == partId) r = x;
+    }
+    if (r == null) return;
+    final s = math.min(r.start, oldText.length);
+    final e = math.min(r.end, oldText.length);
+    final oldSeg = oldText.substring(s, e);
+    if (oldSeg == text) return;
+    // a szakaszon belüli változás helye (közös előtag / utótag)
+    final m = math.min(oldSeg.length, text.length);
+    var pre = 0;
+    while (pre < m && oldSeg.codeUnitAt(pre) == text.codeUnitAt(pre)) {
+      pre++;
+    }
+    var suf = 0;
+    while (suf < m - pre &&
+        oldSeg.codeUnitAt(oldSeg.length - 1 - suf) ==
+            text.codeUnitAt(text.length - 1 - suf)) {
+      suf++;
+    }
+    final newFull = oldText.substring(0, s) + text + oldText.substring(e);
+    var ranges = shiftRangesAt(s + pre, oldSeg.length - suf - pre,
+        text.length - suf - pre, _cur.ranges);
+    // a szerkesztett rész tartománya mindig a teljes szakasz
+    ranges = [
+      for (final x in ranges)
+        x.id == partId ? DefRange(partId, s, s + text.length) : x,
     ];
+    final sec =
+        _reconcile(oldText.split("\n"), _cur.sec, newFull.split("\n"));
     final now = DateTime.now();
     if (now.difference(_lastEdit) > const Duration(seconds: 1)) {
       _undo.add(_cur);
       _redo.clear();
     }
     _lastEdit = now;
-    final newText = lines.join("\n");
-    final o = _clampInt(_cur.offset, 0, newText.length);
-    _cur = _Snap(newText, sec, o, def);
+    final o = _clampInt(_cur.offset, 0, newFull.length);
+    _cur = _Snap(newFull, sec, o, ranges);
     _ctrl.sec = sec;
     _ctrl.value = TextEditingValue(
-      text: newText,
+      text: newFull,
       selection: TextSelection.collapsed(offset: o),
     );
     setState(() {});
@@ -681,7 +739,7 @@ class _MobileEditorState extends State<MobileEditor>
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text("Törlöd: ${item.name}?"),
-        content: const Text("A define megszűnik, a napló szövege megmarad."),
+        content: const Text("A define megszűnik, a napló szövege megmarad (az önálló szöveg elvész)."),
         actions: [
           TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
@@ -694,9 +752,11 @@ class _MobileEditorState extends State<MobileEditor>
     );
     if (ok != true || !mounted) return;
     final ids = item.parts.map((p) => p.id).toSet();
-    final def = [for (final d in _cur.def) ids.contains(d) ? "" : d];
     _apply(List.of(_cur.text.split("\n")), List.of(_cur.sec), _offset,
-        def: def);
+        ranges: [
+          for (final r in _cur.ranges)
+            if (!ids.contains(r.id)) r,
+        ]);
     if (_viewDefine == item.id) setState(() => _viewDefine = null);
     _store.remove(item);
     _notify("Define törölve: ${item.name}");
@@ -924,15 +984,12 @@ class _MobileEditorState extends State<MobileEditor>
                     key: ValueKey(dItem.id),
                     item: dItem,
                     store: _store,
-                    lines: _cur.text.split("\n"),
+                    text: _cur.text,
                     sec: [
                       for (var i = 0; i < lineCount; i++)
                         i < _cur.sec.length && _cur.sec[i],
                     ],
-                    def: [
-                      for (var i = 0; i < lineCount; i++)
-                        i < _cur.def.length ? _cur.def[i] : "",
-                    ],
+                    ranges: _cur.ranges,
                     scroll: _dScroll,
                     menuBuilder: (c, es) =>
                         _buildContextMenu(c, es, full: false),
@@ -1015,7 +1072,8 @@ class _MobileEditorState extends State<MobileEditor>
                       activeId: dItem?.id,
                       onOpenJournal: _openJournal,
                       onOpenDefine: _openDefine,
-                      onDelete: _confirmDelete,
+                      onMenu: _itemMenu,
+                      onNew: _newStandalone,
                     ),
                   ),
                 ),
@@ -1052,37 +1110,23 @@ class _MobileEditorState extends State<MobileEditor>
     );
   }
 
-  // egy rész összefüggő sorai egy jelölést kapnak (a rész színével)
+  // a részek karakter-tartományainak jelölése (a rész színével)
   List<DefineMark> _defineMarks(TextPainter tp) {
-    final lines = _ctrl.text.split("\n");
-    final def = _cur.def;
-    final starts = <int>[];
-    var o = 0;
-    for (final l in lines) {
-      starts.add(o);
-      o += l.length + 1;
-    }
-    double yOf(int row) =>
-        tp.getOffsetForCaret(TextPosition(offset: starts[row]), Rect.zero).dy +
-        _textTop;
+    final len = _ctrl.text.length;
     final out = <DefineMark>[];
-    var i = 0;
-    while (i < lines.length) {
-      final id = i < def.length ? def[i] : "";
-      if (id.isEmpty) {
-        i++;
-        continue;
-      }
-      var j = i;
-      while (j + 1 < lines.length && j + 1 < def.length && def[j + 1] == id) {
-        j++;
-      }
-      final item = _store.byPart(id);
-      if (item != null) {
-        final bottom = j + 1 < lines.length ? yOf(j + 1) : tp.height + _textTop;
-        out.add(DefineMark(yOf(i), bottom, Color(item.color)));
-      }
-      i = j + 1;
+    for (final r in _cur.ranges) {
+      final item = _store.byPart(r.id);
+      if (item == null) continue;
+      final a = math.min(r.start, len);
+      final b = math.min(r.end, len);
+      if (b <= a) continue;
+      final boxes = tp.getBoxesForSelection(
+          TextSelection(baseOffset: a, extentOffset: b));
+      out.add(DefineMark([
+        for (final bx in boxes)
+          Rect.fromLTRB(bx.left + _textLeft, bx.top + _textTop,
+              bx.right + _textLeft, bx.bottom + _textTop),
+      ], Color(item.color)));
     }
     return out;
   }
