@@ -6,6 +6,7 @@ import "auth/auth_gate.dart";
 import "auth/auth_screens.dart";
 import "cloud/drive_client.dart";
 import "config.dart";
+import "define_store.dart";
 import "mobile_editor.dart";
 import "music/music_page.dart";
 import "music/music_widgets.dart";
@@ -230,17 +231,14 @@ class _MobileShellState extends State<MobileShell>
                           color: Colors.black.withValues(alpha: 0.5 * t)),
                     ),
                   ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    top: 0,
-                    child: FractionalTranslation(
-                      translation: Offset(0, -(1 - t) * 1.02),
-                      child: GestureDetector(
-                        onVerticalDragStart: _dragStart,
-                        onVerticalDragUpdate: _dragUpdate,
-                        onVerticalDragEnd: _dragEnd,
-                        child: _buildPanel(cs, safeTop),
+                  Positioned.fill(
+                    child: Center(
+                      child: Opacity(
+                        opacity: t,
+                        child: Transform.scale(
+                          scale: 0.96 + 0.04 * t,
+                          child: _buildPanel(cs),
+                        ),
                       ),
                     ),
                   ),
@@ -253,63 +251,131 @@ class _MobileShellState extends State<MobileShell>
     );
   }
 
-  Widget _buildPanel(ColorScheme cs, double safeTop) {
-    Widget item(IconData icon, String label, _Page p) {
-      final selected = _page == p;
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => _go(p),
-            child: Ink(
-              decoration: selected ? selectedTileDecoration() : null,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              child: Row(
-                children: [
-                  Icon(icon,
-                      size: 21, color: selected ? kAccent : cs.onSurfaceVariant),
-                  const SizedBox(width: 14),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                      color: cs.onSurface,
-                    ),
-                  ),
-                ],
-              ),
+  Widget _buildPanel(ColorScheme cs) {
+    return _CommandPalette(current: _page, onPick: _go);
+  }
+}
+
+class _PaletteCommand {
+  const _PaletteCommand(this.icon, this.label, this.page);
+
+  final IconData icon;
+  final String label;
+  final _Page page;
+}
+
+const _kPaletteCommands = <_PaletteCommand>[
+  _PaletteCommand(Icons.edit_note, "Napló", _Page.journal),
+  _PaletteCommand(Icons.music_note_outlined, "Zene", _Page.music),
+  _PaletteCommand(Icons.settings_outlined, "Beállítások", _Page.settings),
+];
+
+// Parancs paletta: a képernyő közepén, keresőmezővel. A találatok fuzzy
+// rangsorban (fuzzyScore), Enterre az első találat nyílik meg.
+class _CommandPalette extends StatefulWidget {
+  const _CommandPalette({required this.current, required this.onPick});
+
+  final _Page current;
+  final void Function(_Page) onPick;
+
+  @override
+  State<_CommandPalette> createState() => _CommandPaletteState();
+}
+
+class _CommandPaletteState extends State<_CommandPalette> {
+  final TextEditingController _q = TextEditingController();
+  String _query = "";
+
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
+
+  List<_PaletteCommand> get _results {
+    if (_query.trim().isEmpty) return _kPaletteCommands;
+    final scored = [
+      for (final c in _kPaletteCommands) (c, fuzzyScore(c.label, _query)),
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
+    // a fuzzyScore nemtalálatnál negatív értéket ad
+    return [for (final s in scored) if (s.$2 > 0) s.$1];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final res = _results;
+    final width = (MediaQuery.sizeOf(context).width - 32).clamp(0, 360).toDouble();
+    return Material(
+      type: MaterialType.transparency,
+      child: Container(
+        width: width,
+        constraints: const BoxConstraints(maxHeight: 360),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(_panelRadius + 6),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.07)),
+          boxShadow: softShadow(blur: 34, dy: 12, alpha: 0.55),
+        ),
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _q,
+              autofocus: true,
+              textInputAction: TextInputAction.go,
+              onChanged: (v) => setState(() => _query = v),
+              onSubmitted: (_) {
+                if (res.isNotEmpty) widget.onPick(res.first.page);
+              },
+              decoration: fieldDecoration(cs, hint: "Keresés…"),
             ),
+            const SizedBox(height: 8),
+            Flexible(
+              child: res.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text("Nincs találat",
+                          style: TextStyle(color: cs.onSurfaceVariant)),
+                    )
+                  : ListView(
+                      shrinkWrap: true,
+                      children: [for (final c in res) _tile(cs, c)],
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _tile(ColorScheme cs, _PaletteCommand c) {
+    final selected = widget.current == c.page;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => widget.onPick(c.page),
+        child: Ink(
+          decoration: selected ? selectedTileDecoration() : null,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Icon(c.icon,
+                  size: 21, color: selected ? kAccent : cs.onSurfaceVariant),
+              const SizedBox(width: 14),
+              Text(
+                c.label,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  color: cs.onSurface,
+                ),
+              ),
+            ],
           ),
         ),
-      );
-    }
-
-    return Container(
-      // rögzített magasság: a lehúzott menü a képernyő felső 170 px-e (+ a státuszsáv)
-      height: safeTop + _menuHeight,
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerHigh,
-        borderRadius:
-            const BorderRadius.vertical(bottom: Radius.circular(_panelRadius + 6)),
-        border: Border(
-            bottom: BorderSide(color: Colors.white.withValues(alpha: 0.07))),
-        boxShadow: softShadow(blur: 34, dy: 12, alpha: 0.55),
-      ),
-      padding: EdgeInsets.only(top: safeTop + 12, bottom: 4),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          item(Icons.edit_note, "Napló", _Page.journal),
-          item(Icons.music_note_outlined, "Zene", _Page.music),
-          item(Icons.settings_outlined, "Beállítások", _Page.settings),
-          const Padding(
-            padding: EdgeInsets.only(top: 12, bottom: 4),
-            child: GrabHandle(),
-          ),
-        ],
       ),
     );
   }
