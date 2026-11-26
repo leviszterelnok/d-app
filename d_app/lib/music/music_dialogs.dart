@@ -26,7 +26,6 @@ class _TrackDialog extends StatefulWidget {
 
 class _TrackDialogState extends State<_TrackDialog> {
   final TextEditingController _link = TextEditingController();
-  final TextEditingController _cover = TextEditingController();
   late final TextEditingController _title =
       TextEditingController(text: widget.edit?.title ?? "");
   late List<String> _tags = List<String>.of(widget.edit?.tags ?? const []);
@@ -35,39 +34,42 @@ class _TrackDialogState extends State<_TrackDialog> {
   @override
   void dispose() {
     _link.dispose();
-    _cover.dispose();
     _title.dispose();
     super.dispose();
   }
 
-  void _save() {
+  Future<void> _save() async {
     final store = kMusic.store;
     if (!store.loaded) {
       setState(() => _error = "A könyvtár még töltődik, próbáld újra.");
       return;
     }
-    final typed = _title.text.trim();
-    final title = typed.isEmpty ? "Névtelen" : typed;
     final edit = widget.edit;
     if (edit != null) {
-      store.updateTrack(edit, title: title, tags: _tags);
-    } else {
-      final audio = driveIdFromInput(_link.text);
-      if (audio == null) {
-        setState(() => _error = "Nem találok Drive-azonosítót a linkben.");
+      final typed = _title.text.trim();
+      store.updateTrack(edit,
+          title: typed.isEmpty ? "Névtelen" : typed, tags: _tags);
+      Navigator.pop(context);
+      return;
+    }
+    final vid = youtubeIdFromInput(_link.text);
+    if (vid == null) {
+      setState(() => _error = "Nem találok YouTube-azonosítót a linkben.");
+      return;
+    }
+    var title = _title.text.trim();
+    if (title.isEmpty) {
+      setState(() => _error = "Cím lekérése…");
+      try {
+        title = await fetchVideoTitle(vid);
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _error = "A cím nem kérhető le, add meg kézzel.");
         return;
       }
-      final coverRaw = _cover.text.trim();
-      String? cover;
-      if (coverRaw.isNotEmpty) {
-        cover = driveIdFromInput(coverRaw);
-        if (cover == null) {
-          setState(() => _error = "A borító linkje nem érvényes.");
-          return;
-        }
-      }
-      store.addTrack(audioId: audio, title: title, coverId: cover, tags: _tags);
     }
+    if (!mounted) return;
+    store.addTrack(videoId: vid, title: title, tags: _tags);
     Navigator.pop(context);
   }
 
@@ -101,19 +103,14 @@ class _TrackDialogState extends State<_TrackDialog> {
               if (!editing) ...[
                 TextField(
                   controller: _link,
-                  decoration: _dec("Drive-link (hanganyag)",
-                      "https://drive.google.com/file/d/…"),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _cover,
-                  decoration: _dec("Borító Drive-link (opcionális)", ""),
+                  decoration: _dec(
+                      "YouTube-link", "https://www.youtube.com/watch?v=…"),
                 ),
                 const SizedBox(height: 10),
               ],
               TextField(
                 controller: _title,
-                decoration: _dec("Cím", ""),
+                decoration: _dec("Cím (üresen hagyva a YouTube-ról jön)", ""),
               ),
               const SizedBox(height: 14),
               Text("Tagek",
@@ -278,7 +275,7 @@ Future<void> confirmAndSync(BuildContext context, DriveClient drive) async {
     barrierDismissible: false,
     builder: (_) => _SyncDialog(sync: sync),
   );
-  await sync.run(drive);
+  await sync.run();
 }
 
 Future<bool> _ask(BuildContext context, String title, String body, String ok) async {

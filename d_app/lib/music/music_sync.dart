@@ -2,8 +2,9 @@ import "dart:async";
 import "dart:io";
 
 import "package:flutter/foundation.dart";
+import "package:youtube_explode_dart/youtube_explode_dart.dart";
 
-import "../cloud/drive_client.dart";
+import "../cloud/http_client.dart";
 import "music_model.dart";
 import "music_store.dart";
 
@@ -11,8 +12,19 @@ class MusicSyncCancelled implements Exception {
   const MusicSyncCancelled();
 }
 
-// Szinkron: a Drive-linkekről letölti a még hiányzó dalokat a gépre.
-// A párbeszédablak ebből az objektumból rajzol; a megszakítás azonnal hat.
+// Cím lekérése a videó-azonosítóból (a hozzáadó ablak használja).
+Future<String> fetchVideoTitle(String videoId) async {
+  final yt = YoutubeExplode();
+  try {
+    final v = await yt.videos.get(VideoId(videoId));
+    return v.title;
+  } finally {
+    yt.close();
+  }
+}
+
+// Szinkron: a YouTube-videókról letölti a még hiányzó hanganyagot és borítót.
+// A párbeszédablak ebből rajzol; a megszakítás azonnal hat.
 class MusicSync extends ChangeNotifier {
   MusicSync(this.store);
 
@@ -25,10 +37,11 @@ class MusicSync extends ChangeNotifier {
   int bytes = 0;
   String current = "";
   final List<String> errors = [];
+  YoutubeExplode? _yt;
   StreamSubscription<List<int>>? _sub;
   Completer<void>? _pending;
 
-  Future<void> run(DriveClient drive) async {
+  Future<void> run() async {
     final todo = store.tracks.where((t) => !store.hasAudio(t)).toList();
     running = true;
     cancelled = false;
@@ -38,18 +51,19 @@ class MusicSync extends ChangeNotifier {
     bytes = 0;
     errors.clear();
     notifyListeners();
+    final yt = YoutubeExplode();
+    _yt = yt;
 
     for (final t in todo) {
       if (cancelled) break;
       current = t.title;
       notifyListeners();
       try {
-        await _fetch(drive, t.audioId, store.audioPath(t));
-        store.markAudio(t);
-        final cover = t.coverId;
-        if (cover != null && !store.hasCover(t) && !cancelled) {
+        final ext = await _downloadAudio(yt, t);
+        store.markAudio(t, ext);
+        if (!store.hasCover(t)) {
           try {
-            await _fetch(drive, cover, store.coverPath(t));
+            await _downloadCover(t);
             store.markCover(t);
           } catch (_) {
             // a borító nem kötelező
@@ -65,22 +79,25 @@ class MusicSync extends ChangeNotifier {
       notifyListeners();
     }
 
+    yt.close();
+    _yt = null;
     running = false;
     current = "";
     notifyListeners();
   }
 
-  Future<void> _fetch(DriveClient drive, String fileId, String path) async {
-    final res = await drive.openMedia(fileId);
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      await res.stream.drain<void>();
-      throw StateError("HTTP ${res.statusCode}");
-    }
+  // Legjobb hangfolyam (mp4 vagy webm), streamelve a fájlba.
+  Future<String> _downloadAudio(YoutubeExplode yt, MusicTrack t) async {
+    final manifest = await yt.videos.streamsClient.getManifest(VideoId(t.videoId));
+    final info = manifest.audioOnly.withHighestBitrate();
+    final ext = info.container.name;
+    final path = "${store.dirPath}/${t.id}.$ext";
     final part = File("$path.part");
     final sink = part.openWrite();
     final finished = Completer<void>();
     _pending = finished;
-    _sub = res.stream.listen(
+    final stream = yt.videos.streamsClient.get(info);
+    _sub = stream.listen(
       (chunk) {
         sink.add(chunk);
         bytes += chunk.length;
@@ -98,6 +115,7 @@ class MusicSync extends ChangeNotifier {
       await finished.future;
       await sink.close();
       await part.rename(path);
+      return ext;
     } catch (e) {
       try {
         await sink.close();
@@ -111,6 +129,13 @@ class MusicSync extends ChangeNotifier {
     }
   }
 
+  Future<void> _downloadCover(MusicTrack t) async {
+    final res = await sharedHttp.get(Uri.parse(
+        "https://i.ytimg.com/vi/${t.videoId}/hqdefault.jpg"));
+    if (res.statusCode != 200) throw StateError("borító HTTP ${res.statusCode}");
+    await File(store.coverPath(t)).writeAsBytes(res.bodyBytes);
+  }
+
   void cancel() {
     if (!running) return;
     cancelled = true;
@@ -119,6 +144,7 @@ class MusicSync extends ChangeNotifier {
     if (p != null && !p.isCompleted) {
       p.completeError(const MusicSyncCancelled());
     }
+    _yt?.close();
     notifyListeners();
   }
 }

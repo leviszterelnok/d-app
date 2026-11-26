@@ -34,18 +34,6 @@ class DriveClient {
     return utf8.decode(res.bodyBytes);
   }
 
-  // Bináris letöltés (pl. hanganyag): a választ streamként adja vissza, hogy a
-  // hívó követhesse a haladást és megszakíthassa.
-  Future<http.StreamedResponse> openMedia(String fileId) async {
-    final req = http.Request(
-      "GET",
-      Uri.https("www.googleapis.com", "/drive/v3/files/$fileId",
-          {"alt": "media"}),
-    );
-    req.headers.addAll(await _auth());
-    return sharedHttp.send(req);
-  }
-
   // Írás: a fájlt létrehozza vagy felülírja.
   Future<void> write(String rel, String content) async {
     final (dir, name) = _split(rel);

@@ -8,13 +8,14 @@ import "package:path_provider/path_provider.dart";
 import "../cloud/drive_client.dart";
 import "music_model.dart";
 
-// A könyvtár (csak linkek) a Drive "D" mappájában van.
+// A könyvtár (YouTube-linkek) a Drive "D" mappájában van.
 const kMusicLibraryPath = "appdata/zene/library.json";
 
-// A könyvtár betöltése, mentése (Drive), és a helyi letöltések nyilvántartása.
+// A könyvtár betöltése, mentése (Drive) és a helyi letöltések nyilvántartása.
 class MusicStore extends ChangeNotifier {
   final List<MusicTrack> tracks = [];
-  final Set<String> _downloaded = {};
+  // dal-id → letöltött hang kiterjesztése (m4a / webm)
+  final Map<String, String> _audioExt = {};
   final Set<String> _coverOnDisk = {};
   DriveClient? _drive;
   String? _dir;
@@ -59,23 +60,28 @@ class MusicStore extends ChangeNotifier {
   }
 
   void _refreshLocal() {
-    _downloaded.clear();
+    _audioExt.clear();
     _coverOnDisk.clear();
     for (final t in tracks) {
-      if (File(audioPath(t)).existsSync()) _downloaded.add(t.id);
-      if (t.coverId != null && File(coverPath(t)).existsSync()) {
-        _coverOnDisk.add(t.id);
+      for (final ext in const ["m4a", "webm"]) {
+        if (File("$_dir/${t.id}.$ext").existsSync()) {
+          _audioExt[t.id] = ext;
+          break;
+        }
       }
+      if (File(coverPath(t)).existsSync()) _coverOnDisk.add(t.id);
     }
   }
 
-  String audioPath(MusicTrack t) => "$_dir/${t.id}.mp3";
+  // A lejátszó ezt az útvonalat kapja; ha nincs letöltve, az alapértelmezett.
+  String audioPath(MusicTrack t) => "$_dir/${t.id}.${_audioExt[t.id] ?? "m4a"}";
   String coverPath(MusicTrack t) => "$_dir/${t.id}.jpg";
-  bool hasAudio(MusicTrack t) => _downloaded.contains(t.id);
+  bool hasAudio(MusicTrack t) => _audioExt.containsKey(t.id);
   bool hasCover(MusicTrack t) => _coverOnDisk.contains(t.id);
+  String? get dirPath => _dir;
 
-  void markAudio(MusicTrack t) {
-    _downloaded.add(t.id);
+  void markAudio(MusicTrack t, String ext) {
+    _audioExt[t.id] = ext;
     notifyListeners();
   }
 
@@ -93,17 +99,15 @@ class MusicStore extends ChangeNotifier {
   }
 
   void addTrack({
-    required String audioId,
+    required String videoId,
     required String title,
-    String? coverId,
     required List<String> tags,
   }) {
     final now = DateTime.now().millisecondsSinceEpoch;
     tracks.add(MusicTrack(
       id: "${now.toRadixString(36)}${tracks.length}",
       title: title,
-      audioId: audioId,
-      coverId: coverId,
+      videoId: videoId,
       tags: tags,
       added: now,
     ));
@@ -122,7 +126,7 @@ class MusicStore extends ChangeNotifier {
     _changed();
   }
 
-  // minden változás után 3 másodperccel mentünk (a lejátszás-számlálót is)
+  // minden változás után 3 másodperccel mentünk
   void _changed() {
     notifyListeners();
     _saveTimer?.cancel();

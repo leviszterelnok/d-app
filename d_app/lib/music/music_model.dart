@@ -1,12 +1,11 @@
-// Zene-modell. A Drive-on csak a linkek (fájl-azonosítók) vannak; a letöltött
-// hangfájl a gépen, a Drive-ról szinkronizálva.
+// Zene-modell. A könyvtár YouTube-videó azonosítókat tárol (Drive-on, JSON-ban);
+// a hanganyag és a borító a gépen van, szinkronkor töltjük le.
 
 class MusicTrack {
   MusicTrack({
     required this.id,
     required this.title,
-    required this.audioId,
-    this.coverId,
+    required this.videoId,
     List<String>? tags,
     this.plays = 0,
     this.added = 0,
@@ -15,10 +14,8 @@ class MusicTrack {
   // helyi azonosító (fájlnév alapja)
   final String id;
   String title;
-  // Drive fájl-azonosító a hanganyaghoz
-  final String audioId;
-  // Drive fájl-azonosító a borítóhoz (opcionális)
-  String? coverId;
+  // YouTube videó-azonosító (11 karakter)
+  final String videoId;
   List<String> tags;
   int plays;
   // hozzáadás ideje (ms)
@@ -27,8 +24,7 @@ class MusicTrack {
   factory MusicTrack.fromJson(Map<String, dynamic> m) => MusicTrack(
         id: m["id"] as String,
         title: m["title"] as String? ?? "",
-        audioId: m["audio"] as String,
-        coverId: m["cover"] as String?,
+        videoId: m["yt"] as String,
         tags: List<String>.from(m["tags"] as List? ?? const <String>[]),
         plays: m["plays"] as int? ?? 0,
         added: m["added"] as int? ?? 0,
@@ -37,20 +33,18 @@ class MusicTrack {
   Map<String, dynamic> toJson() => {
         "id": id,
         "title": title,
-        "audio": audioId,
-        if (coverId != null) "cover": coverId,
+        "yt": videoId,
         "tags": tags,
         "plays": plays,
         "added": added,
       };
 }
 
-// Drive-link vagy nyers azonosító → fájl-azonosító. Ha nem ismerhető fel, null.
-String? driveIdFromInput(String input) {
+// YouTube-link vagy nyers videó-azonosító → videó-azonosító. Ha nem ismerhető fel, null.
+String? youtubeIdFromInput(String input) {
   final s = input.trim();
-  final m = RegExp(r"/d/([A-Za-z0-9_-]+)").firstMatch(s) ??
-      RegExp(r"[?&]id=([A-Za-z0-9_-]+)").firstMatch(s);
-  if (m != null) return m.group(1);
-  if (RegExp(r"^[A-Za-z0-9_-]{10,}$").hasMatch(s)) return s;
-  return null;
+  final m = RegExp(r"(?:v=|youtu\.be/|shorts/|embed/|/v/)([A-Za-z0-9_-]{11})")
+          .firstMatch(s) ??
+      RegExp(r"^([A-Za-z0-9_-]{11})$").firstMatch(s);
+  return m?.group(1);
 }
