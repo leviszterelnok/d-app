@@ -112,6 +112,18 @@ A szerkesztő a Ctrl- és Alt-kombinációkat továbbengedi a munkaterületnek.
 - Beállítások lap: Fiók újrakötése, PIN változtatása (ugyanaz, mint asztalon). A menü itt is elérhető, a „Napló” visszavisz.
 - Tétlenség: görgetéskor és íráskor megjelenik, 2 mp után eltűnik (Obsidian-szerűen) az alsó eszköztár és a bal felső oldalpanel-ikon (még nem csinál semmit, később a fájlok közti mozgás). A `MobileEditor` `active` értesítője (`ValueNotifier<bool>`) viszi a jelzést a keretnek. Az eszköztár a szöveg fölött lebeg (`Stack`), a QTask panel nyitásakor és a hozzáadó mező fókuszánál végig látszik.
 - Kijelölés menü (`_buildContextMenu`): egyedi tálca a D stílusában. Kivágás, Másolás, Beillesztés mindig; kijelöléskor mellé Szekció és Define. A Szekció felugró ablakban kéri a nevet, és a kijelölt sorok elé szúr egy szekció-sort (fölötte üres sor, ha kell). A Define még csak értesítést mutat, a következő lépés.
+## Define rendszer (mobil)
+
+A define a főnaplóra mutató hivatkozás, nem másolat. A kód: `define_store.dart` (modell, mentés, fuzzy), `define_ui.dart` (felület), a beépítés a `mobile_editor.dart`-ban.
+
+- **Jelölés:** a napló minden sorához tartozik egy rész-azonosító (`def`, párhuzamos lista a `sec` mellett, a naplóban (a `kJournalPath` fájlban) `"def"`). Üres = nincs define. A `_reconDef` kezeli a szerkesztést: a define sorai közé vagy a lecserélt sorokba írt új sorok bővítik a részt; a rész szélére (pl. az utolsó sor végére) írt új sor nem.
+- **Nyilvántartás:** `appdata/napló/define.json` (`kDefinePath`): define-ok (path, lista-e, szín, részek) és a tagek. A szín define-onként, a tagek részenként vannak. A tagek globális készlete is itt van.
+- **Létrehozás:** kijelölés, Define a menüben, lent felugró ablak: Path és név (`Projects/D_app/vmi`), szín (előre megadott + szabad árnyalat), tagek, Define gomb. A végi `/` listát jelent (`Projects/D_app/TODO/`). Ha a path már létezik, a gomb Hozzáadás: új rész kerül a meglévő define-hoz (a szín marad). Visszajelzés: értesítés a képernyő tetején.
+- **Napló jelölése:** a részhez tartozó sorok mellett balra színes vonal, a két végén egy-egy pötty.
+- **Tagek:** a hozzáadottak keretben, × ikonnal törölhetők. A „Tagek megadása” egy keresőmezőt nyit, alatta az összes tag fuzzy rangsorban (a legjobb találat elöl). Ha nincs ilyen tag, a mező melletti ikon létrehozza és hozzáadja. Egy sorban maradnak, a hosszúak levágva.
+- **Oldalsáv:** a bal felső ikonnal nyílik. Fent a define-ok fája (mappák becsukhatók), alul a Napló gomb. Define hosszan nyomva: törlés (a napló szövege marad).
+- **Define nézete:** felül szürkésebb sáv a névvel, a hellyel és a szín választóval; részenként szürke tagsáv, alatta a szerkeszthető szöveg. A szöveg a napló soraira élő nézet: a szerkesztés a naplóba íródik vissza. Több rész között vastag elválasztó, a lista a legutolsó résznél nyílik. A név melletti nyíllal (részenként is) a naplóban az adott sorra ugrik.
+- **Ismert hiányosságok:** nincs átnevezés és path-áthelyezés; az eszköztár (visszavonás) a define nézetében nem látszik, a szerkesztés mégis visszavonható a napló eszköztárával.
 - Új lap felvétele: `_Page` enum + elem a `_buildPanel`-ben + elem az `IndexedStack`-ben.
 
 ## Build és futtatás

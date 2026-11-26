@@ -4,3 +4,5 @@ const kJournalPath = "appdata/napló/napló.json";
 const kQtaskPath = "appdata/napló/qtask.json";
 // Hányszor írtam be megszokásból a :wa-t (egyetlen szám szövegként).
 const kWaPath = "appdata/wa.bin";
+// A define-ok nyilvántartása (path, szín, tagek); a jelölés a naplóban van.
+const kDefinePath = "appdata/napló/define.json";
