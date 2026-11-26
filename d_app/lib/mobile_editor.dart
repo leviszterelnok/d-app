@@ -611,6 +611,9 @@ class _MobileEditorState extends State<MobileEditor>
                   focusNode: _editorFocus,
                   autofocus: true,
                   maxLines: null,
+                  // a görgetést a külső SingleChildScrollView végzi; a mező
+                  // saját görgetése lenyelte a felfelé húzást
+                  scrollPhysics: const NeverScrollableScrollPhysics(),
                   textAlignVertical: TextAlignVertical.top,
                   keyboardType: TextInputType.multiline,
                   style: _editorStyle,
