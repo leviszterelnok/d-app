@@ -105,6 +105,13 @@ Kiemelés: egységesen a `kAccent` (zöld, `config.dart`) minden kijelöléshez.
 
 A szerkesztő a Ctrl- és Alt-kombinációkat továbbengedi a munkaterületnek.
 
+## Mobil keret (`d_app/lib/mobile_shell.dart`)
+
+- `MobileShell` fogja körbe a `MobileEditor`-t. A napló `IndexedStack`-ben él, lapváltáskor nem töltődik újra.
+- Parancs menü: a képernyő tetején lévő kis fogantyút (a státuszsor alatt) lehúzva csúszik le. Elemei: Napló, Beállítások. Zárás: koppintás a háttérre, felfelé húzás a menün, vissza gomb, vagy egy elem választása.
+- Beállítások lap: Fiók újrakötése, PIN változtatása (ugyanaz, mint asztalon). A menü itt is elérhető, a „Napló” visszavisz.
+- Új lap felvétele: `_Page` enum + elem a `_buildPanel`-ben + elem az `IndexedStack`-ben.
+
 ## Build és futtatás
 
 ```sh

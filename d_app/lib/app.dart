@@ -4,7 +4,7 @@ import "package:flutter/material.dart";
 import "auth/auth_gate.dart";
 import "cloud/drive_client.dart";
 import "desktop_workspace.dart";
-import "mobile_editor.dart";
+import "mobile_shell.dart";
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
@@ -40,7 +40,7 @@ class EditorPage extends StatelessWidget {
         defaultTargetPlatform == TargetPlatform.iOS;
     return Scaffold(
       body: mobile
-          ? MobileEditor(drive: drive)
+          ? MobileShell(drive: drive, onReconnect: onReconnect)
           : DesktopWorkspace(drive: drive, onReconnect: onReconnect),
     );
   }
