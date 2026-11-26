@@ -5,6 +5,7 @@ import "auth/auth_gate.dart";
 import "cloud/drive_client.dart";
 import "desktop_workspace.dart";
 import "mobile_shell.dart";
+import "ui.dart";
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
@@ -17,7 +18,7 @@ class MyApp extends StatelessWidget {
       darkTheme: ThemeData(
         brightness: Brightness.dark,
         useMaterial3: true,
-        colorSchemeSeed: Colors.blueGrey,
+        colorScheme: buildDarkScheme(),
       ),
       home: AuthGate(
         builder: (drive, reconnect) =>

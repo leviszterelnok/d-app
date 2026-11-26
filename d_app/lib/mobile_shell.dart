@@ -7,6 +7,7 @@ import "auth/auth_screens.dart";
 import "cloud/drive_client.dart";
 import "config.dart";
 import "mobile_editor.dart";
+import "ui.dart";
 
 // Mobil keret: a felső szélen lehúzható parancs menü (Obsidian-szerű),
 // amiből lapot lehet váltani. A napló végig él (IndexedStack), így váltáskor
@@ -112,14 +113,9 @@ class _MobileShellState extends State<MobileShell> {
               child: IgnorePointer(
                 child: Align(
                   alignment: Alignment.topCenter,
-                  child: Container(
-                    margin: const EdgeInsets.only(top: 6),
-                    width: 44,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: cs.onSurface.withValues(alpha: 0.25),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
+                  child: const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: GrabHandle(),
                   ),
                 ),
               ),
@@ -141,15 +137,23 @@ class _MobileShellState extends State<MobileShell> {
                   child: AnimatedOpacity(
                     opacity: show ? 1 : 0,
                     duration: const Duration(milliseconds: 200),
-                    child: Material(
-                      color: cs.surfaceContainerHigh.withValues(alpha: 0.85),
-                      shape: const CircleBorder(),
-                      child: InkWell(
-                        customBorder: const CircleBorder(),
-                        onTap: () => _editor.openSidebar?.call(),
-                        child: const Padding(
-                          padding: EdgeInsets.all(8),
-                          child: Icon(Icons.view_sidebar_outlined, size: 20),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerHigh.withValues(alpha: 0.92),
+                        shape: BoxShape.circle,
+                        border:
+                            Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                        boxShadow: softShadow(blur: 14, dy: 4, alpha: 0.35),
+                      ),
+                      child: Material(
+                        type: MaterialType.transparency,
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: () => _editor.openSidebar?.call(),
+                          child: const Padding(
+                            padding: EdgeInsets.all(9),
+                            child: Icon(Icons.view_sidebar_outlined, size: 20),
+                          ),
                         ),
                       ),
                     ),
@@ -196,55 +200,57 @@ class _MobileShellState extends State<MobileShell> {
   Widget _buildPanel(ColorScheme cs, double safeTop) {
     Widget item(IconData icon, String label, _Page p) {
       final selected = _page == p;
-      return InkWell(
-        onTap: () => _go(p),
-        child: Container(
-          color: selected ? kAccent : null,
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-          child: Row(
-            children: [
-              Icon(icon,
-                  size: 20, color: selected ? Colors.black : cs.onSurface),
-              const SizedBox(width: 14),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 16,
-                  color: selected ? Colors.black : cs.onSurface,
-                ),
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => _go(p),
+            child: Ink(
+              decoration: selected ? selectedTileDecoration() : null,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              child: Row(
+                children: [
+                  Icon(icon,
+                      size: 21, color: selected ? kAccent : cs.onSurfaceVariant),
+                  const SizedBox(width: 14),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       );
     }
 
-    return Material(
-      color: cs.surfaceContainerHigh,
-      elevation: 16,
-      shadowColor: Colors.black,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(_panelRadius)),
+    return Container(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHigh,
+        borderRadius:
+            const BorderRadius.vertical(bottom: Radius.circular(_panelRadius + 6)),
+        border: Border(
+            bottom: BorderSide(color: Colors.white.withValues(alpha: 0.07))),
+        boxShadow: softShadow(blur: 34, dy: 12, alpha: 0.55),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: EdgeInsets.only(top: safeTop + 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            item(Icons.edit_note, "Napló", _Page.journal),
-            item(Icons.settings_outlined, "Beállítások", _Page.settings),
-            Container(
-              margin: const EdgeInsets.symmetric(vertical: 10),
-              width: 44,
-              height: 4,
-              decoration: BoxDecoration(
-                color: cs.onSurface.withValues(alpha: 0.25),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ],
-        ),
+      padding: EdgeInsets.only(top: safeTop + 10, bottom: 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          item(Icons.edit_note, "Napló", _Page.journal),
+          item(Icons.settings_outlined, "Beállítások", _Page.settings),
+          const Padding(
+            padding: EdgeInsets.only(top: 12, bottom: 4),
+            child: GrabHandle(),
+          ),
+        ],
       ),
     );
   }
@@ -260,29 +266,69 @@ class _SettingsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cs = theme.colorScheme;
 
-    Widget item(String label, VoidCallback onTap) => InkWell(
-          onTap: onTap,
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 14),
-            child: Text(label, style: const TextStyle(fontSize: 16)),
-          ),
+    Widget item(IconData icon, String label, VoidCallback onTap, {bool last = false}) =>
+        Column(
+          children: [
+            InkWell(
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+                child: Row(
+                  children: [
+                    Icon(icon, size: 21, color: cs.onSurfaceVariant),
+                    const SizedBox(width: 14),
+                    Expanded(
+                        child: Text(label, style: const TextStyle(fontSize: 16))),
+                    Icon(Icons.chevron_right, color: cs.onSurfaceVariant),
+                  ],
+                ),
+              ),
+            ),
+            if (!last)
+              Divider(
+                  height: 1,
+                  indent: 51,
+                  color: Colors.white.withValues(alpha: 0.06)),
+          ],
         );
 
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, _handleHeight + 16, 20, 20),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, _handleHeight + 16, 16, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text("Beállítások", style: theme.textTheme.titleLarge),
-              const SizedBox(height: 20),
-              Text("Fiók", style: theme.textTheme.titleSmall),
-              const SizedBox(height: 6),
-              item("Fiók újrakötése", () => onReconnect()),
-              item("PIN változtatása", onChangePin),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(4, 0, 4, 18),
+                child: Text("Beállítások",
+                    style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+                child: Text("FIÓK",
+                    style: TextStyle(
+                        fontSize: 12,
+                        letterSpacing: 1.2,
+                        fontWeight: FontWeight.w600,
+                        color: cs.onSurfaceVariant)),
+              ),
+              Container(
+                decoration: surfaceDecoration(cs, shadow: false),
+                clipBehavior: Clip.antiAlias,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: Column(
+                    children: [
+                      item(Icons.sync, "Fiók újrakötése", () => onReconnect()),
+                      item(Icons.pin_outlined, "PIN változtatása", onChangePin,
+                          last: true),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
         ),

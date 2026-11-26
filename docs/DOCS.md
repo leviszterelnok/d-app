@@ -112,6 +112,12 @@ A szerkesztő a Ctrl- és Alt-kombinációkat továbbengedi a munkaterületnek.
 - Beállítások lap: Fiók újrakötése, PIN változtatása (ugyanaz, mint asztalon). A menü itt is elérhető, a „Napló” visszavisz.
 - Tétlenség: görgetéskor és íráskor megjelenik, 2 mp után eltűnik (Obsidian-szerűen) az alsó eszköztár és a bal felső oldalpanel-ikon (még nem csinál semmit, később a fájlok közti mozgás). A `MobileEditor` `active` értesítője (`ValueNotifier<bool>`) viszi a jelzést a keretnek. Az eszköztár a szöveg fölött lebeg (`Stack`), a QTask panel nyitásakor és a hozzáadó mező fókuszánál végig látszik.
 - Kijelölés menü (`_buildContextMenu`): egyedi tálca a D stílusában. Kivágás, Másolás, Beillesztés mindig; kijelöléskor mellé Szekció és Define. A Szekció felugró ablakban kéri a nevet, és a kijelölt sorok elé szúr egy szekció-sort (fölötte üres sor, ha kell). A Define még csak értesítést mutat, a következő lépés.
+## Megjelenés (mobil)
+
+- Közös stílus: `d_app/lib/ui.dart`. Meleg, sötét felületek rétegekben (háttér, kártya, emelt elem: `surfaceContainer*`), finom világos keret és puha árnyék (`surfaceDecoration`, `softShadow`), nagy lekerekítés. A kiválasztott elem halvány kiemelés-színű csempe (`selectedTileDecoration`), nem teli zöld.
+- Téma: `buildDarkScheme()` (`app.dart`). Beviteli mezők: `fieldDecoration`.
+- Szín: előre megadott körök + szabad szín (szivárványos kör): telítettség/fényesség négyzet, árnyalat-sáv, hex mező (`showColorPickerDialog`).
+
 ## Define rendszer (mobil)
 
 A define a főnaplóra mutató hivatkozás, nem másolat. A kód: `define_store.dart` (modell, mentés, fuzzy), `define_ui.dart` (felület), a beépítés a `mobile_editor.dart`-ban.

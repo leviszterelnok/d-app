@@ -4,6 +4,7 @@ import "package:flutter/material.dart";
 
 import "config.dart";
 import "define_store.dart";
+import "ui.dart";
 
 // A define rendszer felülete mobilon: szekció-vezérlő, jelölő rajzoló, szín- és
 // tagválasztó, létrehozó ablak, oldalsáv (fa) és a define önálló nézete.
@@ -73,7 +74,7 @@ class DefinePainter extends CustomPainter {
   bool shouldRepaint(DefinePainter old) => true;
 }
 
-// ---- szín: előre megadott + szabad (árnyalat-csúszka) ----
+// ---- szín: előre megadott + szabad (teljes színválasztó) ----
 
 class ColorPickerRow extends StatelessWidget {
   const ColorPickerRow({super.key, required this.value, required this.onChanged});
@@ -83,39 +84,68 @@ class ColorPickerRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hue = HSVColor.fromColor(Color(value)).hue;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            for (final c in kDefineColors)
-              GestureDetector(
-                onTap: () => onChanged(c),
-                child: Container(
-                  width: 26,
-                  height: 26,
-                  decoration: BoxDecoration(
-                    color: Color(c),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: c == value ? Colors.white : Colors.transparent,
-                      width: 2,
-                    ),
-                  ),
-                ),
+    final custom = !kDefineColors.contains(value);
+    Widget ring({required bool selected, required Widget child, VoidCallback? onTap}) =>
+        GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            width: 36,
+            height: 36,
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: selected ? Colors.white : Colors.transparent,
+                width: 2,
               ),
-          ],
-        ),
-        Slider(
-          value: math.min(360.0, math.max(0.0, hue)),
-          min: 0,
-          max: 360,
-          activeColor: Color(value),
-          onChanged: (h) => onChanged(
-              HSVColor.fromAHSV(1, h, 0.7, 0.95).toColor().toARGB32()),
+            ),
+            child: child,
+          ),
+        );
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final c in kDefineColors)
+          ring(
+            selected: c == value,
+            onTap: () => onChanged(c),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Color(c),
+                shape: BoxShape.circle,
+                boxShadow: softShadow(blur: 8, dy: 2, alpha: 0.35),
+              ),
+            ),
+          ),
+        // szabad szín: a választó megnyitása
+        ring(
+          selected: custom,
+          onTap: () async {
+            final c = await showColorPickerDialog(context, value);
+            if (c != null) onChanged(c);
+          },
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: custom
+                  ? null
+                  : const SweepGradient(colors: [
+                      Color(0xFFFF0000),
+                      Color(0xFFFFFF00),
+                      Color(0xFF00FF00),
+                      Color(0xFF00FFFF),
+                      Color(0xFF0000FF),
+                      Color(0xFFFF00FF),
+                      Color(0xFFFF0000),
+                    ]),
+              color: custom ? Color(value) : null,
+            ),
+            child: custom
+                ? null
+                : const Icon(Icons.add, size: 16, color: Colors.white),
+          ),
         ),
       ],
     );
@@ -133,16 +163,22 @@ Widget _tagChip(
 }) {
   final cs = Theme.of(context).colorScheme;
   return Material(
-    color: selected ? kAccent.withValues(alpha: 0.25) : cs.surfaceContainerHigh,
+    color: selected
+        ? kAccent.withValues(alpha: 0.18)
+        : cs.surfaceContainerHighest,
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(8),
-      side: BorderSide(color: selected ? kAccent : cs.outlineVariant),
+      borderRadius: BorderRadius.circular(10),
+      side: BorderSide(
+        color: selected
+            ? kAccent.withValues(alpha: 0.5)
+            : Colors.white.withValues(alpha: 0.08),
+      ),
     ),
     child: InkWell(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(10),
       onTap: onTap,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(8, 4, onRemove != null ? 4 : 8, 4),
+        padding: EdgeInsets.fromLTRB(10, 5, onRemove != null ? 5 : 10, 5),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -166,6 +202,34 @@ Widget _tagChip(
                   child: Icon(Icons.close, size: 14),
                 ),
               ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+// szaggatott keretű „hozzáadás” gomb a tagek sorában
+Widget _addChip(BuildContext context, String label, VoidCallback onTap) {
+  final cs = Theme.of(context).colorScheme;
+  return Material(
+    color: Colors.transparent,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(10),
+      side: BorderSide(color: Colors.white.withValues(alpha: 0.18)),
+    ),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 5, 10, 5),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.add, size: 15, color: cs.onSurfaceVariant),
+            const SizedBox(width: 4),
+            Text(label,
+                style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
           ],
         ),
       ),
@@ -238,11 +302,10 @@ class _TagEditorState extends State<TagEditor> {
               _tagChip(context, t,
                   selected: true, onRemove: () => widget.onRemove(t)),
             if (!_open)
-              ActionChip(
-                visualDensity: VisualDensity.compact,
-                label: Text(widget.selected.isEmpty ? "Tagek megadása" : "+",
-                    style: const TextStyle(fontSize: 13)),
-                onPressed: () => setState(() => _open = true),
+              _addChip(
+                context,
+                widget.selected.isEmpty ? "Tagek megadása" : "Tag",
+                () => setState(() => _open = true),
               ),
           ],
         ),
@@ -263,14 +326,13 @@ class _TagEditorState extends State<TagEditor> {
                   textInputAction: TextInputAction.done,
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => _create(),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    hintText: "Keresés / új tag",
-                    border: const OutlineInputBorder(),
-                    suffixIcon: _canCreate
+                  decoration: fieldDecoration(
+                    cs,
+                    hint: "Keresés / új tag",
+                    suffix: _canCreate
                         ? IconButton(
                             tooltip: "Új tag létrehozása",
-                            icon: const Icon(Icons.add_circle_outline),
+                            icon: const Icon(Icons.add_circle, color: kAccent),
                             onPressed: _create,
                           )
                         : null,
@@ -316,14 +378,14 @@ class _TagEditorState extends State<TagEditor> {
 
 Future<DefineRequest?> showDefineSheet(
     BuildContext context, DefineStore store) {
+  final cs = Theme.of(context).colorScheme;
   return showModalBottomSheet<DefineRequest>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+    backgroundColor: cs.surfaceContainerHigh,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-      side: BorderSide(color: Colors.black, width: 1),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
     ),
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
@@ -370,6 +432,26 @@ class _DefineSheetState extends State<_DefineSheet> {
     ));
   }
 
+  Widget _group(ColorScheme cs, String title, Widget child) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+        decoration: surfaceDecoration(cs,
+            color: cs.surfaceContainerLow, radius: 18, shadow: false),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title.toUpperCase(),
+                style: TextStyle(
+                    fontSize: 11.5,
+                    letterSpacing: 1.1,
+                    fontWeight: FontWeight.w600,
+                    color: cs.onSurfaceVariant)),
+            const SizedBox(height: 12),
+            child,
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -377,75 +459,87 @@ class _DefineSheetState extends State<_DefineSheet> {
     final (path, isList) = normalizePath(_path.text);
     final existing = path.isEmpty ? null : store.byPath(path);
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 22),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
+          const Center(child: GrabHandle()),
+          const SizedBox(height: 16),
           const Text("Define",
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
           const SizedBox(height: 14),
           TextField(
             controller: _path,
             autofocus: true,
             autocorrect: false,
             onChanged: (_) => setState(() => _error = null),
-            decoration: InputDecoration(
-              labelText: "Path és név",
-              hintText: "Projects/D_app/név",
-              border: const OutlineInputBorder(),
-              errorText: _error,
-              helperText: "A végi / listát jelent: Projects/D_app/TODO/",
+            decoration: fieldDecoration(
+              cs,
+              label: "Path és név",
+              hint: "Projects/D_app/név",
+              error: _error,
+              helper: "A végi / listát jelent: Projects/D_app/TODO/",
             ),
           ),
           const SizedBox(height: 14),
           if (existing != null)
-            Row(
-              children: [
-                Container(
-                  width: 14,
-                  height: 14,
-                  decoration: BoxDecoration(
-                      color: Color(existing.color), shape: BoxShape.circle),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    "Már létezik, a kijelölés hozzáadódik: ${existing.name}",
-                    style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
+            _group(
+              cs,
+              "Meglévő define",
+              Row(
+                children: [
+                  Container(
+                    width: 14,
+                    height: 14,
+                    decoration: BoxDecoration(
+                        color: Color(existing.color), shape: BoxShape.circle),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      "A kijelölés hozzáadódik: ${existing.name}",
+                      style: const TextStyle(fontSize: 14),
+                    ),
+                  ),
+                ],
+              ),
             )
-          else ...[
-            Text("Szín", style: Theme.of(context).textTheme.titleSmall),
-            const SizedBox(height: 8),
-            ColorPickerRow(
-                value: _color, onChanged: (c) => setState(() => _color = c)),
-          ],
-          const SizedBox(height: 10),
-          Text("Tagek", style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: 8),
-          TagEditor(
-            selected: _tags,
-            all: store.tags,
-            onAdd: (t) => setState(() => _tags.add(t)),
-            onRemove: (t) => setState(() => _tags.remove(t)),
-            onCreate: (t) {
-              store.addTag(t);
-              setState(() => _tags.add(t));
-            },
+          else
+            _group(
+              cs,
+              "Szín",
+              ColorPickerRow(
+                  value: _color, onChanged: (c) => setState(() => _color = c)),
+            ),
+          const SizedBox(height: 12),
+          _group(
+            cs,
+            "Tagek",
+            TagEditor(
+              selected: _tags,
+              all: store.tags,
+              onAdd: (t) => setState(() => _tags.add(t)),
+              onRemove: (t) => setState(() => _tags.remove(t)),
+              onCreate: (t) {
+                store.addTag(t);
+                setState(() => _tags.add(t));
+              },
+            ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 20),
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: kAccent,
               foregroundColor: Colors.black,
-              padding: const EdgeInsets.symmetric(vertical: 14),
+              minimumSize: const Size.fromHeight(52),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16)),
             ),
             onPressed: () => _submit(existing, path, isList),
             child: Text(existing != null ? "Hozzáadás" : "Define",
-                style: const TextStyle(fontWeight: FontWeight.w800)),
+                style: const TextStyle(
+                    fontWeight: FontWeight.w800, fontSize: 16)),
           ),
         ],
       ),
@@ -512,61 +606,77 @@ class _DefineSidebarState extends State<DefineSidebar> {
       final open = !_collapsed.contains(c.path);
       final item = c.item;
       final active = item != null && item.id == widget.activeId;
-      out.add(InkWell(
-        onTap: () {
-          if (item != null) {
-            widget.onOpenDefine(item);
-          } else {
-            setState(() => open ? _collapsed.add(c.path) : _collapsed.remove(c.path));
-          }
-        },
-        onLongPress: item == null ? null : () => widget.onDelete(item),
-        child: Container(
-          color: active ? kAccent : null,
-          padding: EdgeInsets.fromLTRB(8 + depth * 16.0, 0, 8, 0),
-          height: 40,
-          child: Row(
-            children: [
-              SizedBox(
-                width: 28,
-                child: hasKids
-                    ? IconButton(
-                        padding: EdgeInsets.zero,
-                        iconSize: 20,
-                        icon: Icon(
-                            open ? Icons.expand_more : Icons.chevron_right,
-                            color: active ? Colors.black : cs.onSurface),
-                        onPressed: () => setState(() =>
-                            open ? _collapsed.add(c.path) : _collapsed.remove(c.path)),
-                      )
-                    : null,
+      out.add(Padding(
+        padding: EdgeInsets.fromLTRB(8 + depth * 14.0, 1, 8, 1),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () {
+              if (item != null) {
+                widget.onOpenDefine(item);
+              } else {
+                setState(() =>
+                    open ? _collapsed.add(c.path) : _collapsed.remove(c.path));
+              }
+            },
+            onLongPress: item == null ? null : () => widget.onDelete(item),
+            child: Ink(
+              decoration: active ? selectedTileDecoration() : null,
+              height: 42,
+              padding: const EdgeInsets.only(right: 10),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 32,
+                    child: hasKids
+                        ? IconButton(
+                            padding: EdgeInsets.zero,
+                            iconSize: 20,
+                            icon: Icon(
+                                open ? Icons.expand_more : Icons.chevron_right,
+                                color: cs.onSurfaceVariant),
+                            onPressed: () => setState(() => open
+                                ? _collapsed.add(c.path)
+                                : _collapsed.remove(c.path)),
+                          )
+                        : null,
+                  ),
+                  if (item != null) ...[
+                    Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(
+                        color: Color(item.color),
+                        shape: BoxShape.circle,
+                        boxShadow: softShadow(blur: 8, dy: 0, alpha: 0.5),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ] else ...[
+                    Icon(Icons.folder_outlined,
+                        size: 18, color: cs.onSurfaceVariant),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: Text(
+                      c.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight:
+                            active ? FontWeight.w600 : FontWeight.w400,
+                        color: item == null ? cs.onSurfaceVariant : cs.onSurface,
+                      ),
+                    ),
+                  ),
+                  if (item != null && item.isList)
+                    Icon(Icons.format_list_bulleted,
+                        size: 16, color: cs.onSurfaceVariant),
+                ],
               ),
-              if (item != null) ...[
-                Container(
-                  width: 10,
-                  height: 10,
-                  decoration: BoxDecoration(
-                      color: Color(item.color), shape: BoxShape.circle),
-                ),
-                const SizedBox(width: 8),
-              ] else ...[
-                Icon(Icons.folder_outlined,
-                    size: 18, color: cs.onSurfaceVariant),
-                const SizedBox(width: 8),
-              ],
-              Expanded(
-                child: Text(
-                  c.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 15, color: active ? Colors.black : cs.onSurface),
-                ),
-              ),
-              if (item != null && item.isList)
-                Icon(Icons.format_list_bulleted,
-                    size: 16, color: active ? Colors.black : cs.onSurfaceVariant),
-            ],
+            ),
           ),
         ),
       ));
@@ -579,49 +689,80 @@ class _DefineSidebarState extends State<DefineSidebar> {
     final cs = Theme.of(context).colorScheme;
     final rows = <Widget>[];
     _rows(_tree(), 0, rows, cs);
-    return Material(
-      color: cs.surfaceContainerHigh,
-      elevation: 16,
-      shadowColor: Colors.black,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.horizontal(right: Radius.circular(18)),
+    return Container(
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius:
+            const BorderRadius.horizontal(right: Radius.circular(26)),
+        border: Border(
+            right: BorderSide(color: Colors.white.withValues(alpha: 0.07))),
+        boxShadow: softShadow(blur: 40, dy: 0, alpha: 0.6),
       ),
-      clipBehavior: Clip.antiAlias,
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 18, 20, 10),
-              child: Text("Define",
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 22, 22, 12),
+              child: Row(
+                children: [
+                  Icon(Icons.account_tree_outlined,
+                      size: 20, color: cs.onSurfaceVariant),
+                  const SizedBox(width: 10),
+                  const Text("Define",
+                      style:
+                          TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                ],
+              ),
             ),
             Expanded(
               child: rows.isEmpty
                   ? Center(
                       child: Text("Még nincs define",
                           style: TextStyle(color: cs.onSurfaceVariant)))
-                  : ListView(children: rows),
+                  : ListView(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      children: rows),
             ),
-            InkWell(
-              onTap: widget.onOpenJournal,
-              child: Container(
-                color: widget.journalActive ? kAccent : null,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-                child: Row(
-                  children: [
-                    Icon(Icons.edit_note,
-                        color: widget.journalActive ? Colors.black : cs.onSurface),
-                    const SizedBox(width: 12),
-                    Text(
-                      "Napló",
-                      style: TextStyle(
-                        fontSize: 16,
-                        color: widget.journalActive ? Colors.black : cs.onSurface,
-                      ),
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              decoration: BoxDecoration(
+                border: Border(
+                    top: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.07))),
+              ),
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: widget.onOpenJournal,
+                  child: Ink(
+                    decoration: widget.journalActive
+                        ? selectedTileDecoration(radius: 14)
+                        : surfaceDecoration(cs,
+                            color: cs.surfaceContainer,
+                            radius: 14,
+                            shadow: false),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 15),
+                    child: Row(
+                      children: [
+                        Icon(Icons.edit_note,
+                            color: widget.journalActive
+                                ? kAccent
+                                : cs.onSurfaceVariant),
+                        const SizedBox(width: 12),
+                        Text(
+                          "Napló",
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: cs.onSurface,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -631,6 +772,7 @@ class _DefineSidebarState extends State<DefineSidebar> {
     );
   }
 }
+
 
 // ---- egy define önálló nézete: a napló sorainak élő nézete ----
 
@@ -697,7 +839,7 @@ class _DefineViewState extends State<DefineView> {
     final safeTop = MediaQuery.paddingOf(context).top;
     final item = widget.item;
     final store = widget.store;
-    final grey = cs.surfaceContainerHighest;
+    final divider = Container(height: 1.5, color: Colors.white.withValues(alpha: 0.16));
 
     int? lastStart;
     for (final p in item.parts) {
@@ -705,28 +847,36 @@ class _DefineViewState extends State<DefineView> {
       if (runs.isNotEmpty) lastStart = runs.first.$1;
     }
 
+    // a fejléc a define színével enyhén átitatva
+    final headBg = Color.alphaBlend(
+        Color(item.color).withValues(alpha: 0.14), cs.surfaceContainerHighest);
+    final tagBg = cs.surfaceContainerHighest.withValues(alpha: 0.6);
+
     final children = <Widget>[
       // név, hely, szín
       Container(
         width: double.infinity,
-        color: grey,
-        padding: EdgeInsets.fromLTRB(20, safeTop + 44, 12, 12),
+        color: headBg,
+        padding: const EdgeInsets.fromLTRB(18, 16, 10, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
                 Container(
-                  width: 12,
-                  height: 12,
+                  width: 14,
+                  height: 14,
                   decoration: BoxDecoration(
-                      color: Color(item.color), shape: BoxShape.circle),
+                    color: Color(item.color),
+                    shape: BoxShape.circle,
+                    boxShadow: softShadow(blur: 12, dy: 0, alpha: 0.6),
+                  ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(item.name,
                       style: const TextStyle(
-                          fontSize: 22, fontWeight: FontWeight.w700)),
+                          fontSize: 24, fontWeight: FontWeight.w700)),
                 ),
                 IconButton(
                   tooltip: "Ugrás a naplóban",
@@ -737,15 +887,21 @@ class _DefineViewState extends State<DefineView> {
               ],
             ),
             if (item.folder.isNotEmpty)
-              Text(item.folder,
-                  style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-            const SizedBox(height: 8),
-            ColorPickerRow(
-              value: item.color,
-              onChanged: (c) {
-                item.color = c;
-                store.changed();
-              },
+              Padding(
+                padding: const EdgeInsets.only(left: 26, top: 2),
+                child: Text(item.folder,
+                    style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+              ),
+            const SizedBox(height: 14),
+            Padding(
+              padding: const EdgeInsets.only(left: 2),
+              child: ColorPickerRow(
+                value: item.color,
+                onChanged: (c) {
+                  item.color = c;
+                  store.changed();
+                },
+              ),
             ),
           ],
         ),
@@ -755,18 +911,12 @@ class _DefineViewState extends State<DefineView> {
     for (var pi = 0; pi < item.parts.length; pi++) {
       final part = item.parts[pi];
       final runs = runsForPart(widget.def, part.id);
-      if (pi > 0) {
-        children.add(Container(
-          height: 2,
-          margin: const EdgeInsets.symmetric(vertical: 4),
-          color: cs.outline,
-        ));
-      }
+      if (pi > 0) children.add(divider);
       // a rész tagjei
       children.add(Container(
         width: double.infinity,
-        color: grey,
-        padding: const EdgeInsets.fromLTRB(20, 4, 12, 12),
+        color: tagBg,
+        padding: const EdgeInsets.fromLTRB(18, 10, 8, 12),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -802,9 +952,8 @@ class _DefineViewState extends State<DefineView> {
       ));
       if (runs.isEmpty) {
         children.add(Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-          child: Text("(üres)",
-              style: TextStyle(color: cs.onSurfaceVariant)),
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+          child: Text("(üres)", style: TextStyle(color: cs.onSurfaceVariant)),
         ));
         continue;
       }
@@ -825,7 +974,7 @@ class _DefineViewState extends State<DefineView> {
           contextMenuBuilder: widget.menuBuilder,
           decoration: const InputDecoration(
             border: InputBorder.none,
-            contentPadding: EdgeInsets.fromLTRB(16, 10, 16, 10),
+            contentPadding: EdgeInsets.fromLTRB(18, 14, 18, 14),
           ),
           onChanged: (t) {
             widget.onActivity();
@@ -834,13 +983,19 @@ class _DefineViewState extends State<DefineView> {
         ));
       }
     }
-    children.add(const SizedBox(height: 160));
 
+    // az egész egy emelt kártya, mögötte a naplóval azonos háttér
     return SingleChildScrollView(
       controller: widget.scroll,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
+      padding: EdgeInsets.fromLTRB(12, safeTop + 52, 12, 160),
+      child: Container(
+        decoration: surfaceDecoration(cs,
+            color: cs.surfaceContainerLow, radius: 24),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: children,
+        ),
       ),
     );
   }

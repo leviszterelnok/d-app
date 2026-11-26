@@ -10,6 +10,7 @@ import "config.dart";
 import "define_store.dart";
 import "define_ui.dart";
 import "storage_paths.dart";
+import "ui.dart";
 import "widgets/copyable_error.dart";
 
 // Mobil nézet: egy szövegmező a billentyűzet fölötti eszköztárral.
@@ -541,16 +542,11 @@ class _MobileEditorState extends State<MobileEditor>
     return TextSelectionToolbar(
       anchorAbove: anchors.primaryAnchor,
       anchorBelow: anchors.secondaryAnchor ?? anchors.primaryAnchor,
-      toolbarBuilder: (context, child) => Material(
-        color: cs.surfaceContainerHigh,
-        elevation: 8,
-        shadowColor: Colors.black,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: Colors.black, width: 1),
-        ),
+      toolbarBuilder: (context, child) => Container(
+        decoration: surfaceDecoration(cs,
+            color: cs.surfaceContainerHighest, radius: 16),
         clipBehavior: Clip.antiAlias,
-        child: child,
+        child: Material(type: MaterialType.transparency, child: child),
       ),
       children: [
         for (var i = 0; i < entries.length; i++)
@@ -739,13 +735,12 @@ class _MobileEditorState extends State<MobileEditor>
         final cs = Theme.of(ctx).colorScheme;
         void ok() => Navigator.of(ctx).pop(c.text.trim());
         return Dialog(
-          backgroundColor: cs.surfaceContainerHigh,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: Colors.black, width: 1),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          child: Container(
+            decoration: surfaceDecoration(cs,
+                color: cs.surfaceContainerHigh, radius: 24),
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -758,10 +753,7 @@ class _MobileEditorState extends State<MobileEditor>
                   autofocus: true,
                   textInputAction: TextInputAction.done,
                   onSubmitted: (_) => ok(),
-                  decoration: const InputDecoration(
-                    hintText: "Szekció neve",
-                    border: OutlineInputBorder(),
-                  ),
+                  decoration: fieldDecoration(cs, hint: "Szekció neve"),
                 ),
                 const SizedBox(height: 8),
                 Row(
@@ -1040,11 +1032,9 @@ class _MobileEditorState extends State<MobileEditor>
                         Container(
                           margin: const EdgeInsets.only(bottom: 4),
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: cs.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
+                              horizontal: 16, vertical: 10),
+                          decoration: surfaceDecoration(cs,
+                              color: cs.surfaceContainerHighest, radius: 14),
                           child: Text(
                             n.text,
                             style:
@@ -1154,47 +1144,47 @@ class _MobileEditorState extends State<MobileEditor>
 
   Widget _buildToolbar(ColorScheme cs) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-      child: Material(
-        color: cs.surfaceContainerHigh,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: Colors.black, width: 1),
-        ),
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+      child: Container(
+        decoration: surfaceDecoration(cs,
+            color: cs.surfaceContainerHigh, radius: 24),
         clipBehavior: Clip.antiAlias,
-        child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: _toolbarHeight,
-          child: Row(
-            children: [
-              _toolButton(Icons.undo, "Visszavonás",
-                  _undo.isEmpty ? null : _undoAction),
-              _toolButton(
-                  Icons.redo, "Újra", _redo.isEmpty ? null : _redoAction),
-              _toolButton(Icons.title, "Szekció", _sectionButton),
-              Expanded(
-                child: ExcludeFocus(
-                  child: IconButton(
-                    tooltip: kPanelName,
-                    onPressed: _toggleQ,
-                    icon: Text(
-                      "Q",
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 18,
-                        color: _qOpen ? cs.primary : cs.onSurface,
+        child: Material(
+          type: MaterialType.transparency,
+          child: SafeArea(
+            top: false,
+            child: SizedBox(
+              height: _toolbarHeight,
+              child: Row(
+                children: [
+                  _toolButton(Icons.undo, "Visszavonás",
+                      _undo.isEmpty ? null : _undoAction),
+                  _toolButton(
+                      Icons.redo, "Újra", _redo.isEmpty ? null : _redoAction),
+                  _toolButton(Icons.title, "Szekció", _sectionButton),
+                  Expanded(
+                    child: ExcludeFocus(
+                      child: IconButton(
+                        tooltip: kPanelName,
+                        onPressed: _toggleQ,
+                        icon: Text(
+                          "Q",
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 18,
+                            color: _qOpen ? kAccent : cs.onSurface,
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
-        ),
-      );
+    );
   }
 
   // ExcludeFocus: a gomb nem veszi el a fókuszt, így a billentyűzet nyitva marad
@@ -1292,8 +1282,8 @@ class _MobileEditorState extends State<MobileEditor>
       child: Material(
         color: cs.surfaceContainerHighest,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: cs.outlineVariant),
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
