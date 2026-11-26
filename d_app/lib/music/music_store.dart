@@ -17,6 +17,8 @@ class MusicStore extends ChangeNotifier {
   // dal-id → letöltött hang kiterjesztése (m4a / webm)
   final Map<String, String> _audioExt = {};
   final Set<String> _coverOnDisk = {};
+  // a zenei tagek saját készlete (nem a define-tagek)
+  final Set<String> tagPool = {};
   DriveClient? _drive;
   String? _dir;
   bool loaded = false;
@@ -41,11 +43,18 @@ class MusicStore extends ChangeNotifier {
       _dir = dir.path;
       final raw = await _drive!.read(kMusicLibraryPath);
       tracks.clear();
+      tagPool.clear();
       if (raw != null && raw.trim().isNotEmpty) {
         final m = jsonDecode(raw) as Map<String, dynamic>;
         for (final t in (m["tracks"] as List? ?? const [])) {
           tracks.add(MusicTrack.fromJson(t as Map<String, dynamic>));
         }
+        for (final e in (m["tagPool"] as List? ?? const [])) {
+          tagPool.add(e as String);
+        }
+      }
+      for (final t in tracks) {
+        tagPool.addAll(t.tags);
       }
       _refreshLocal();
       loaded = true;
@@ -90,12 +99,13 @@ class MusicStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  List<String> get allTags {
-    final s = <String>{};
-    for (final t in tracks) {
-      s.addAll(t.tags);
-    }
-    return s.toList()..sort();
+  List<String> get allTags => tagPool.toList()..sort();
+
+  void addTag(String tag) {
+    final t = tag.trim().toLowerCase();
+    if (t.isEmpty) return;
+    tagPool.add(t);
+    _changed();
   }
 
   void addTrack({
@@ -104,6 +114,7 @@ class MusicStore extends ChangeNotifier {
     required List<String> tags,
   }) {
     final now = DateTime.now().millisecondsSinceEpoch;
+    tagPool.addAll(tags);
     tracks.add(MusicTrack(
       id: "${now.toRadixString(36)}${tracks.length}",
       title: title,
@@ -118,6 +129,7 @@ class MusicStore extends ChangeNotifier {
       {required String title, required List<String> tags}) {
     t.title = title;
     t.tags = tags;
+    tagPool.addAll(tags);
     _changed();
   }
 
@@ -144,6 +156,7 @@ class MusicStore extends ChangeNotifier {
         jsonEncode({
           "v": 1,
           "tracks": [for (final t in tracks) t.toJson()],
+          "tagPool": ([...tagPool]..sort()),
         }),
       );
       error = null;

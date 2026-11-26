@@ -61,6 +61,9 @@ class _Note {
 }
 
 // A keret ezen át kéri az oldalsáv megnyitását, és innen tudja, hogy nyitva van-e.
+// lista-jel: "- ", "* ", "1. ", "- [ ] " (behúzással); 1: behúzás, 2: jel, 3: szám, 4: szöveg
+final _listRe = RegExp(r"^(\s*)((?:- \[[ x]\] |- |\* |(\d+)\. ))(.*)$");
+
 class MobileEditorController {
   VoidCallback? openSidebar;
   final ValueNotifier<bool> sideOpen = ValueNotifier(false);
@@ -397,6 +400,7 @@ class _MobileEditorState extends State<MobileEditor>
 
   void _onTyped(String text) {
     _poke();
+    text = _continueList(text);
     final now = DateTime.now();
     final oldLines = _cur.text.split("\n");
     final newLines = text.split("\n");
@@ -412,6 +416,66 @@ class _MobileEditorState extends State<MobileEditor>
     _ctrl.sec = sec;
     setState(() {});
     _afterChange();
+  }
+
+  // Enterre a lista-jel folytatódik; üres listaelemnél a jel törlődik (lista vége)
+  String _continueList(String text) {
+    final sel = _ctrl.selection;
+    if (!sel.isValid || !sel.isCollapsed) return text;
+    final at = sel.baseOffset;
+    if (at < 1 || at > text.length || text.length != _cur.text.length + 1) {
+      return text;
+    }
+    if (text[at - 1] != "\n") return text;
+    final before = text.substring(0, at - 1);
+    final prevStart = before.lastIndexOf("\n") + 1;
+    final m = _listRe.firstMatch(before.substring(prevStart));
+    if (m == null) return text;
+    final tail = text.substring(at - 1); // a beírt sortörés és a folytatás
+    if (m.group(4)!.trim().isEmpty) {
+      final out = text.substring(0, prevStart) + m.group(1)! + tail;
+      _ctrl.value = TextEditingValue(
+          text: out,
+          selection: TextSelection.collapsed(offset: prevStart + m.group(1)!.length + 1));
+      return out;
+    }
+    var marker = m.group(2)!;
+    if (m.group(3) != null) {
+      marker = "${int.parse(m.group(3)!) + 1}. ";
+    } else if (marker.startsWith("- [")) {
+      marker = "- [ ] ";
+    }
+    final prefix = m.group(1)! + marker;
+    final out = text.substring(0, at) + prefix + text.substring(at);
+    _ctrl.value = TextEditingValue(
+        text: out,
+        selection: TextSelection.collapsed(offset: at + prefix.length));
+    return out;
+  }
+
+  // Kijelölt sorok (paragrafusok) listaelemmé: "- " jel; ha mind az, lekerül
+  void _listFromSelection(EditableTextState es) {
+    final sel = _ctrl.selection;
+    if (!sel.isValid || sel.isCollapsed) return;
+    es.hideToolbar();
+    final lines = List.of(_cur.text.split("\n"));
+    final sec = List.of(_cur.sec);
+    final r1 = _rowOf(sel.start);
+    final r2 = math.min(_rowOf(sel.end), lines.length - 1);
+    final rows = [
+      for (var r = r1; r <= r2; r++)
+        if (r < sec.length && !sec[r] && lines[r].trim().isNotEmpty) r,
+    ];
+    if (rows.isEmpty) return;
+    final allListed = rows.every((r) => _listRe.hasMatch(lines[r]));
+    for (final r in rows) {
+      final m = _listRe.firstMatch(lines[r]);
+      lines[r] = allListed
+          ? (m == null ? lines[r] : m.group(1)! + m.group(4)!)
+          : (m != null ? lines[r] : "- ${lines[r]}");
+    }
+    _apply(lines, sec, _lineStart(lines, r2) + lines[r2].length);
+    _editorFocus.requestFocus();
   }
 
   // programozott változtatás: visszavonható lépés
@@ -519,6 +583,7 @@ class _MobileEditorState extends State<MobileEditor>
       if (es.pasteEnabled)
         ("Beillesztés", () => es.pasteText(SelectionChangedCause.toolbar), false),
       if (hasSel) ("Szekció", () => _sectionFromSelection(es), false),
+      if (hasSel) ("Lista", () => _listFromSelection(es), false),
       if (hasSel)
         ("Define", () => _defineFromSelection(es), true),
     ];

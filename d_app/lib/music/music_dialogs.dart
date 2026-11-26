@@ -1,6 +1,7 @@
 import "package:flutter/material.dart";
 
 import "../cloud/drive_client.dart";
+import "../define_ui.dart";
 import "../ui.dart";
 import "music_model.dart";
 import "music_service.dart";
@@ -116,10 +117,15 @@ class _TrackDialogState extends State<_TrackDialog> {
               Text("Tagek",
                   style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
               const SizedBox(height: 6),
-              TagInput(
+              TagEditor(
                 selected: _tags,
-                suggestions: kMusic.store.allTags,
-                onChanged: (t) => setState(() => _tags = t),
+                all: kMusic.store.tagPool,
+                onAdd: (t) => setState(() => _tags.add(t)),
+                onRemove: (t) => setState(() => _tags.remove(t)),
+                onCreate: (t) {
+                  kMusic.store.addTag(t);
+                  setState(() => _tags.add(t));
+                },
               ),
               if (_error != null)
                 Padding(

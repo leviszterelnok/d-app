@@ -3,6 +3,7 @@ import "package:flutter/services.dart";
 
 import "../cloud/drive_client.dart";
 import "../config.dart";
+import "../define_ui.dart";
 import "../ui.dart";
 import "music_dialogs.dart";
 import "music_model.dart";
@@ -156,10 +157,8 @@ class _MusicPageState extends State<MusicPage> {
                   _searchField(cs),
                   const SizedBox(height: 10),
                   _tabRow(cs),
-                  if (s.allTags.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    _tagRow(s),
-                  ],
+                  const SizedBox(height: 8),
+                  _tagRow(s),
                   if (p.current != null) ...[
                     const SizedBox(height: 12),
                     _nowPlaying(cs, p),
@@ -259,20 +258,25 @@ class _MusicPageState extends State<MusicPage> {
         ),
       );
 
-  Widget _tagRow(MusicStore s) => Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          for (final tag in s.allTags)
-            TagPill(
-              tag,
-              selected: _tagFilter.contains(tag),
-              onTap: () => setState(() {
-                if (!_tagFilter.remove(tag)) _tagFilter.add(tag);
-                _sel = 0;
-              }),
-            ),
-        ],
+  // a define-stílusú tag-szerkesztő, a zenei tagek saját készletével
+  Widget _tagRow(MusicStore s) => TagEditor(
+        selected: _tagFilter.toList(),
+        all: s.tagPool,
+        onAdd: (t) => setState(() {
+          _tagFilter.add(t);
+          _sel = 0;
+        }),
+        onRemove: (t) => setState(() {
+          _tagFilter.remove(t);
+          _sel = 0;
+        }),
+        onCreate: (t) {
+          s.addTag(t);
+          setState(() {
+            _tagFilter.add(t);
+            _sel = 0;
+          });
+        },
       );
 
   Widget _nowPlaying(ColorScheme cs, MusicPlayer p) {

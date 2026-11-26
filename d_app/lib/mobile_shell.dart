@@ -11,6 +11,7 @@ import "mobile_editor.dart";
 import "music/music_page.dart";
 import "music/music_widgets.dart";
 import "ui.dart";
+import "update.dart";
 
 // Mobil keret: a felső szélen lehúzható parancs menü (Obsidian-szerű),
 // amiből lapot lehet váltani. A napló végig él (IndexedStack), így váltáskor
@@ -448,8 +449,9 @@ class _SettingsView extends StatelessWidget {
                   child: Column(
                     children: [
                       item(Icons.sync, "Fiók újrakötése", () => onReconnect()),
-                      item(Icons.pin_outlined, "PIN változtatása", onChangePin,
-                          last: true),
+                      item(Icons.pin_outlined, "PIN változtatása", onChangePin),
+                      item(Icons.system_update_alt, "Update App",
+                          () => runUpdateCheck(context), last: true),
                     ],
                   ),
                 ),
