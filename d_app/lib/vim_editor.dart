@@ -9,6 +9,7 @@ import "package:google_fonts/google_fonts.dart";
 
 import "cloud/drive_client.dart";
 import "config.dart";
+import "history.dart";
 import "storage_paths.dart";
 import "widgets/copyable_error.dart";
 
@@ -100,6 +101,8 @@ class VimEditorState extends State<VimEditor> {
   Future<bool> _saveChain = Future.value(true); // a mentések sorban futnak
   String _savedJournal = "";
   String _savedQt = "";
+  JournalHistory _hist = JournalHistory(); // munkamenetek és előzmények
+  Map<String, dynamic> _rawJournal = {}; // a fájl többi kulcsa (pl. ranges), megmarad
 
   // parancssor (":"), a státuszsorban jelenik meg
   bool _cmdMode = false;
@@ -1095,7 +1098,12 @@ class VimEditorState extends State<VimEditor> {
 
   // ---- perzisztencia: napló és QTask a Drive-on ----
 
-  String _journalJson() => jsonEncode({"lines": _lines, "sec": _sec});
+  String _journalJson() => jsonEncode({
+        ..._rawJournal,
+        "lines": _lines,
+        "sec": _sec,
+        ..._hist.toJson(),
+      });
 
   String _qtaskJson() => jsonEncode([
         for (final e in _mq) {"name": e.name, "base": e.base},
@@ -1116,6 +1124,8 @@ class VimEditorState extends State<VimEditor> {
         _sec = sec.length == _lines.length
             ? sec
             : List<bool>.filled(_lines.length, false);
+        _rawJournal = Map<String, dynamic>.from(m);
+        _hist = JournalHistory.fromJson(m, _lines, _sec);
       }
       if (q != null) {
         final items = jsonDecode(q) as List;
@@ -1157,6 +1167,7 @@ class VimEditorState extends State<VimEditor> {
   }
 
   Future<bool> _doSave() async {
+    _hist.commit(DateTime.now(), _lines, _sec); // a mentett állapot előzménye
     final j = _journalJson();
     final q = _qtaskJson();
     try {
@@ -1226,8 +1237,11 @@ class VimEditorState extends State<VimEditor> {
                       key: _viewKey,
                       controller: _scroll,
                       children: [
-                        for (var i = 0; i < _lines.length; i++)
-                          _buildRow(i, cs),
+                        for (var i = 0; i < _lines.length; i++) ...[
+                          if (_hist.metaAt(i).sess != null)
+                            _buildSessionSep(_hist.metaAt(i).sess!, cs),
+                          _buildRow(i, cs, _hist.lastSessionRow),
+                        ],
                       ],
                     ),
                   ),
@@ -1258,7 +1272,7 @@ class VimEditorState extends State<VimEditor> {
     );
   }
 
-  Widget _buildRow(int i, ColorScheme cs) {
+  Widget _buildRow(int i, ColorScheme cs, int base) {
     final isCur = i == _row;
     final isSec = _sec[i];
     final size = isSec ? _fontSize * 1.5 : _fontSize;
@@ -1269,7 +1283,8 @@ class VimEditorState extends State<VimEditor> {
       color: cs.onSurface,
       fontWeight: weight,
     );
-    final num = isCur ? i + 1 : (i - _row).abs();
+    // az aktuális sor a legutolsó munkamenet kezdetétől számozódik
+    final num = isCur ? i - base + 1 : (i - _row).abs();
     final gutterStyle = GoogleFonts.inter(
       fontSize: _fontSize,
       height: _lineHeight,
@@ -1334,6 +1349,41 @@ class VimEditorState extends State<VimEditor> {
       child: Padding(
         padding: EdgeInsets.only(right: _narrowRows.contains(i) ? 276 : 0),
         child: row,
+      ),
+    );
+  }
+
+  // munkamenet-elválasztó: hullámos vonal a kezdés idejével, bal oldalt pöttyös vonal
+  Widget _buildSessionSep(String id, ColorScheme cs) {
+    final start = _hist.sessionStart(id);
+    final style = GoogleFonts.inter(
+      fontSize: 12,
+      height: 1.2,
+      color: cs.onSurfaceVariant,
+    );
+    return SizedBox(
+      height: _fontSize * _lineHeight,
+      child: Row(
+        children: [
+          SizedBox(
+            width: _gutterWidth,
+            child: CustomPaint(
+              painter: _DotPainter(cs.onSurfaceVariant, x: _gutterWidth - 16),
+            ),
+          ),
+          Expanded(
+            child: Row(
+              children: [
+                Expanded(child: CustomPaint(painter: _WavePainter(cs.onSurfaceVariant))),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Text(start == null ? "" : fmtStamp(start), style: style),
+                ),
+                Expanded(child: CustomPaint(painter: _WavePainter(cs.onSurfaceVariant))),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1615,4 +1665,33 @@ class _DotPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _DotPainter old) =>
       old.color != color || old.x != x;
+}
+
+// hullámos (cikcakk) vonal a munkamenet-elválasztóhoz
+class _WavePainter extends CustomPainter {
+  const _WavePainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.5
+      ..style = PaintingStyle.stroke;
+    final mid = size.height / 2;
+    const step = 8.0;
+    final path = Path()..moveTo(0, mid);
+    var x = 0.0;
+    var up = true;
+    while (x < size.width) {
+      x += step;
+      path.quadraticBezierTo(x - step / 2, mid + (up ? -3 : 3), x, mid);
+      up = !up;
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _WavePainter old) => old.color != color;
 }

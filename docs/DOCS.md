@@ -134,6 +134,15 @@ A define a főnaplóra mutató hivatkozás, nem másolat. A kód: `define_store.
 - **Ismert hiányosságok:** nincs átnevezés és path-áthelyezés; az eszköztár (visszavonás) a define nézetében nem látszik, a szerkesztés mégis visszavonható a napló eszköztárával.
 - Új lap felvétele: `_Page` enum + elem a `_buildPanel`-ben + elem az `IndexedStack`-ben.
 
+## Munkamenetek és előzmények (`d_app/lib/history.dart`)
+
+- **Munkamenet:** változtatás mentésekor, ha az utolsó változás óta 40 perc telt el, vagy a munkamenet már 2 órája tart, új munkamenet indul. Az új munkamenet első változott sora elé elválasztó kerül (hullámos vonal a kezdés idejével).
+- **Mentés:** a fájl `meta`, `sessions`, `last` és `tail` kulcsokban tárolja az előzményeket. A többi kulcs (pl. `ranges`) megmarad.
+- **Előzmény:** a mentéskor a mentett és az új szöveg különbségéből épül. Módosításnál az előző szöveg és a munkamenet kerül a sorhoz; üres sor hozzáadása `+`, törölt sor `-` jelet kap (a törölt sorok a sor elé kerülnek).
+- **Asztal:** elválasztó és relatív sorszám (az aktuális sor az utolsó munkamenet kezdetétől számozódik). Előzmény nincs látható felületen.
+- **Mobil:** a sor jobb szélén pötty (módosítás), `+` (hozzáadás), `-` (törlés). Koppintásra lenyílik az előzmények listája.
+- **Ismert hiányosságok:** a mobil nézet nem rajzolja ki az elválasztókat; csak szövegváltozás számít módosításnak (szekció-jelölés-változás nem); a törölt sor a sor elé kerül, nem a pontos helyére.
+
 ## Build és futtatás
 
 ```sh

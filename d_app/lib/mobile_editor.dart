@@ -9,6 +9,7 @@ import "cloud/drive_client.dart";
 import "config.dart";
 import "define_store.dart";
 import "define_ui.dart";
+import "history.dart";
 import "storage_paths.dart";
 import "ui.dart";
 import "widgets/copyable_error.dart";
@@ -96,11 +97,14 @@ class _MobileEditorState extends State<MobileEditor>
   Future<bool> _saveChain = Future.value(true);
   String _savedJournal = "";
   String _savedQt = "";
+  JournalHistory _hist = JournalHistory(); // munkamenetek és előzmények
+  Map<String, dynamic> _rawJournal = {}; // a fájl többi kulcsa, megmarad
   final FocusNode _editorFocus = FocusNode();
   final FocusNode _addFocus = FocusNode();
   final TextEditingController _addCtrl = TextEditingController();
   final ScrollController _scroll = ScrollController();
   TextPainter? _lastTp; // az utolsó elrendezés, a kurzor követéséhez
+  List<_HistHit> _histHits = []; // az előzmény-jelek helye (pötty, +, -)
 
   final List<_MqItem> _mq = []; // a legrégebbi van elöl
   final List<_Snap> _undo = [];
@@ -195,18 +199,25 @@ class _MobileEditorState extends State<MobileEditor>
 
   // ---- perzisztencia: napló és QTask a Drive-on ----
 
+  // A mentéshez: a sorok és a szekció-jelölők a jelenlegi állapotból.
+  List<String> _curLines() => _cur.text.split("\n");
+
+  List<bool> _curSec(List<String> lines) => [
+        for (var i = 0; i < lines.length; i++)
+          i < _cur.sec.length && _cur.sec[i],
+      ];
+
   String _journalJson() {
-    final lines = _cur.text.split("\n");
-    final sec = [
-      for (var i = 0; i < lines.length; i++)
-        i < _cur.sec.length && _cur.sec[i],
-    ];
+    final lines = _curLines();
+    final sec = _curSec(lines);
     return jsonEncode({
+      ..._rawJournal,
       "lines": lines,
       "sec": sec,
       "ranges": [
         for (final r in _cur.ranges) {"id": r.id, "s": r.start, "e": r.end},
       ],
+      ..._hist.toJson(),
     });
   }
 
@@ -256,6 +267,8 @@ class _MobileEditorState extends State<MobileEditor>
             ranges.add(DefRange(id, starts[i], starts[j] + lines[j].length));
           }
         }
+        _rawJournal = Map<String, dynamic>.from(m);
+        _hist = JournalHistory.fromJson(m, lines, s);
         _cur = _Snap(text, s, 0, ranges);
         _ctrl.sec = s;
         _ctrl.value = TextEditingValue(text: text);
@@ -293,6 +306,8 @@ class _MobileEditorState extends State<MobileEditor>
   }
 
   Future<bool> _doSave() async {
+    final lines = _curLines();
+    _hist.commit(DateTime.now(), lines, _curSec(lines)); // a mentett állapot előzménye
     final j = _journalJson();
     final q = _qtaskJson();
     final d = _store.toJson();
@@ -1236,6 +1251,7 @@ class _MobileEditorState extends State<MobileEditor>
         )..layout(maxWidth: innerW < 0 ? 0 : innerW);
         _lastTp = tp;
         final marks = _defineMarks(tp);
+        _histHits = _historyHits(tp);
         // alul hely az eszköztárnak, hogy az utolsó sor is kiolvasható legyen
         final h = _textTop + tp.height + _toolbarHeight + 56;
         return SizedBox(
@@ -1271,10 +1287,143 @@ class _MobileEditorState extends State<MobileEditor>
                   contextMenuBuilder: _buildContextMenu,
                 ),
               ),
+              // előzmény-jelek a sorok jobb szélén (+, pötty, -)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: CustomPaint(
+                    painter: HistoryPainter(_histHits, cs.onSurfaceVariant, w - 8),
+                  ),
+                ),
+              ),
+              // a jel melletti koppintás megnyitja az előzményeket; a többi érintés a szövegé
+              Positioned(
+                top: 0,
+                bottom: 0,
+                right: 0,
+                width: 28,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTapUp: (d) => _onHistTap(d.localPosition.dy),
+                ),
+              ),
             ],
           ),
         );
       },
+    );
+  }
+
+  // ---- előzmények: jelek és megjelenítés ----
+
+  // Sorok jelei: "+" ha a sor üres volt, pötty ha módosult, "-" a törölt sorok helye.
+  List<_HistHit> _historyHits(TextPainter tp) {
+    final lines = _ctrl.text.split("\n");
+    final out = <_HistHit>[];
+    final lh = tp.preferredLineHeight;
+    var start = 0;
+    for (var i = 0; i < lines.length; i++) {
+      final meta = _hist.metaAt(i);
+      final caret = tp.getOffsetForCaret(TextPosition(offset: start), Rect.zero);
+      final top = caret.dy + _textTop;
+      if (meta.gap.isNotEmpty) {
+        out.add(_HistHit(top, lh, i, gap: true, added: false, meta: meta));
+      }
+      if (meta.h.isNotEmpty) {
+        out.add(_HistHit(top, lh, i,
+            gap: false, added: meta.h.first.b == null, meta: meta));
+      }
+      start += lines[i].length + 1;
+    }
+    if (_hist.tail.isNotEmpty) {
+      final end = tp.height + _textTop;
+      out.add(_HistHit(end, lh, lines.length,
+          gap: true, added: false, meta: LineMeta(gap: _hist.tail)));
+    }
+    return out;
+  }
+
+  void _onHistTap(double y) {
+    _HistHit? best;
+    var bestD = 18.0;
+    for (final h in _histHits) {
+      final cy = h.gap ? h.top - 2 : h.top + h.height / 2;
+      final d = (cy - y).abs();
+      if (d < bestD) {
+        bestD = d;
+        best = h;
+      }
+    }
+    if (best == null) return;
+    _showHistory(best);
+  }
+
+  void _showHistory(_HistHit h) {
+    final lines = _ctrl.text.split("\n");
+    final rows = <Widget>[];
+    if (h.gap) {
+      for (final d in h.meta.gap) {
+        if (rows.isNotEmpty) rows.add(const Divider(height: 24));
+        rows.addAll(_histRows(d.h, "(törölve)"));
+      }
+    } else {
+      final cur = h.line < lines.length ? lines[h.line] : "";
+      rows.addAll(_histRows(h.meta.h, cur.isEmpty ? "(üres)" : cur));
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: rows,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // Egy sor előzményei: eredeti - [munkamenet] - a következő változat - ... - jelenlegi
+  List<Widget> _histRows(List<HistChange> h, String current) {
+    if (h.isEmpty) return const [];
+    final rows = <Widget>[_histText("eredeti", h.first.b ?? "(üres)")];
+    for (var k = 0; k < h.length; k++) {
+      final st = _hist.sessionStart(h[k].s);
+      rows.add(_histStamp(st == null ? h[k].s : fmtStamp(st)));
+      if (k + 1 < h.length) {
+        rows.add(_histText(null, h[k + 1].b ?? "(üres)"));
+      } else {
+        rows.add(_histText(null, current));
+      }
+    }
+    return rows;
+  }
+
+  Widget _histText(String? label, String v) {
+    final style = TextStyle(
+      fontSize: 15,
+      height: 1.4,
+      color: Theme.of(context).colorScheme.onSurface,
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Text(label == null ? v : "$label: $v", style: style),
+    );
+  }
+
+  Widget _histStamp(String s) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Text(
+        "— $s —",
+        style: TextStyle(
+          fontSize: 12,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
     );
   }
 
@@ -1467,4 +1616,51 @@ class _MobileEditorState extends State<MobileEditor>
       ),
     );
   }
+}
+
+// Egy előzmény-jel helye a rajzolóban (y: a sor teteje, magassága, sorszáma).
+class _HistHit {
+  const _HistHit(this.top, this.height, this.line,
+      {required this.gap, required this.added, required this.meta});
+
+  final double top;
+  final double height;
+  final int line;
+  final bool gap; // törölt sorok (-), különben módosítás (pötty vagy +)
+  final bool added; // a sor üres volt (hozzáadás): "+"
+  final LineMeta meta;
+}
+
+// Az előzmény-jelek rajzolója: "-" a törölt sorok helyén, "+" vagy pötty a módosult sorokon.
+class HistoryPainter extends CustomPainter {
+  const HistoryPainter(this.hits, this.color, this.x);
+
+  final List<_HistHit> hits;
+  final Color color;
+  final double x;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final line = Paint()
+      ..color = color
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+    final dot = Paint()..color = color;
+    for (final h in hits) {
+      if (h.gap) {
+        canvas.drawLine(Offset(x - 5, h.top - 2), Offset(x + 5, h.top - 2), line);
+      } else {
+        final cy = h.top + h.height / 2;
+        if (h.added) {
+          canvas.drawLine(Offset(x - 4, cy), Offset(x + 4, cy), line);
+          canvas.drawLine(Offset(x, cy - 4), Offset(x, cy + 4), line);
+        } else {
+          canvas.drawCircle(Offset(x, cy), 3, dot);
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant HistoryPainter old) => true;
 }
