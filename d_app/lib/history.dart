@@ -210,12 +210,18 @@ class JournalHistory {
       for (var oi = ai + m; oi < k; oi++) {
         final src = oldMeta[oi];
         pendGap.addAll(src.gap);
-        pendGap.add(HistDeletion(
-          sid,
-          a[oi],
-          oldSecs[oi],
-          [...src.h, HistChange(sid, a[oi])],
-        ));
+        // a sor ugyanebben a munkamenetben jött létre és tűnt el: nem hagy nyomot
+        final addedNow = src.h.length == 1 &&
+            src.h.first.b == null &&
+            src.h.first.s == sid;
+        if (!addedNow) {
+          pendGap.add(HistDeletion(
+            sid,
+            a[oi],
+            oldSecs[oi],
+            [...src.h, HistChange(sid, a[oi])],
+          ));
+        }
         carrySess ??= src.sess;
       }
       // hozzáadott sorok

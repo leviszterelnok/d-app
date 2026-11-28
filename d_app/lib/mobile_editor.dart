@@ -1325,6 +1325,15 @@ class _MobileEditorState extends State<MobileEditor>
       final meta = _hist.metaAt(i);
       final caret = tp.getOffsetForCaret(TextPosition(offset: start), Rect.zero);
       final top = caret.dy + _textTop;
+      if (meta.sess != null) {
+        final st = _hist.sessionStart(meta.sess!);
+        out.add(_HistHit(top, lh, i,
+            gap: false,
+            added: false,
+            meta: meta,
+            sep: true,
+            label: st == null ? "" : fmtStamp(st)));
+      }
       if (meta.gap.isNotEmpty) {
         out.add(_HistHit(top, lh, i, gap: true, added: false, meta: meta));
       }
@@ -1346,6 +1355,7 @@ class _MobileEditorState extends State<MobileEditor>
     _HistHit? best;
     var bestD = 18.0;
     for (final h in _histHits) {
+      if (h.sep) continue;
       final cy = h.gap ? h.top - 2 : h.top + h.height / 2;
       final d = (cy - y).abs();
       if (d < bestD) {
@@ -1621,7 +1631,14 @@ class _MobileEditorState extends State<MobileEditor>
 // Egy előzmény-jel helye a rajzolóban (y: a sor teteje, magassága, sorszáma).
 class _HistHit {
   const _HistHit(this.top, this.height, this.line,
-      {required this.gap, required this.added, required this.meta});
+      {required this.gap,
+      required this.added,
+      required this.meta,
+      this.sep = false,
+      this.label = ""});
+
+  final bool sep; // munkamenet-elválasztó: hullámos vonal és dátum a sor előtt
+  final String label; // az elválasztó dátuma
 
   final double top;
   final double height;
@@ -1647,6 +1664,10 @@ class HistoryPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round;
     final dot = Paint()..color = color;
     for (final h in hits) {
+      if (h.sep) {
+        _drawSep(canvas, size, h);
+        continue;
+      }
       if (h.gap) {
         canvas.drawLine(Offset(x - 5, h.top - 2), Offset(x + 5, h.top - 2), line);
       } else {
@@ -1659,6 +1680,31 @@ class HistoryPainter extends CustomPainter {
         }
       }
     }
+  }
+
+  void _drawSep(Canvas canvas, Size size, _HistHit h) {
+    final y = h.top - 6;
+    final wave = Paint()
+      ..color = color
+      ..strokeWidth = 1.2
+      ..style = PaintingStyle.stroke;
+    final path = Path()..moveTo(_textLeft, y);
+    var sx = _textLeft;
+    var up = true;
+    while (sx < size.width - _textRight) {
+      sx += 8;
+      path.quadraticBezierTo(sx - 4, y + (up ? -3 : 3), sx, y);
+      up = !up;
+    }
+    canvas.drawPath(path, wave);
+    final tp = TextPainter(
+      text: TextSpan(
+        text: h.label,
+        style: TextStyle(fontSize: 11, color: color),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset((size.width - tp.width) / 2, y - tp.height - 2));
   }
 
   @override

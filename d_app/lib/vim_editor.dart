@@ -1237,11 +1237,8 @@ class VimEditorState extends State<VimEditor> {
                       key: _viewKey,
                       controller: _scroll,
                       children: [
-                        for (var i = 0; i < _lines.length; i++) ...[
-                          if (_hist.metaAt(i).sess != null)
-                            _buildSessionSep(_hist.metaAt(i).sess!, cs),
-                          _buildRow(i, cs, _hist.lastSessionRow),
-                        ],
+                        for (var i = 0; i < _lines.length; i++)
+                          _buildBlock(i, cs, _hist.lastSessionRow),
                       ],
                     ),
                   ),
@@ -1353,7 +1350,31 @@ class VimEditorState extends State<VimEditor> {
     );
   }
 
-  // munkamenet-elválasztó: hullámos vonal a kezdés idejével, bal oldalt pöttyös vonal
+  // munkamenet kezdete: az elválasztó és a sor egy blokk; a bal oldali pöttyös vonal
+  // a blokk teljes magasságában fut, ahogy a tördelt soroknál
+  Widget _buildBlock(int i, ColorScheme cs, int base) {
+    final sess = _hist.metaAt(i).sess;
+    final row = _buildRow(i, cs, base);
+    if (sess == null) return row;
+    return Stack(
+      children: [
+        Column(
+          children: [_buildSessionSep(sess, cs), row],
+        ),
+        Positioned(
+          left: 0,
+          top: _fontSize * _lineHeight,
+          bottom: 0,
+          width: _gutterWidth,
+          child: CustomPaint(
+            painter: _DotPainter(cs.onSurfaceVariant, x: _gutterWidth - 16),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // munkamenet-elválasztó: hullámos vonal a kezdés idejével
   Widget _buildSessionSep(String id, ColorScheme cs) {
     final start = _hist.sessionStart(id);
     final style = GoogleFonts.inter(
@@ -1365,12 +1386,7 @@ class VimEditorState extends State<VimEditor> {
       height: _fontSize * _lineHeight,
       child: Row(
         children: [
-          SizedBox(
-            width: _gutterWidth,
-            child: CustomPaint(
-              painter: _DotPainter(cs.onSurfaceVariant, x: _gutterWidth - 16),
-            ),
-          ),
+          const SizedBox(width: _gutterWidth),
           Expanded(
             child: Row(
               children: [
