@@ -42,6 +42,8 @@ class MusicSync extends ChangeNotifier {
   Completer<void>? _pending;
 
   Future<void> run() async {
+    // a könyvtárból törölt dalok helyi fájljai eltűnnek a gépről
+    await store.pruneLocal();
     final todo = store.tracks.where((t) => !store.hasAudio(t)).toList();
     running = true;
     cancelled = false;

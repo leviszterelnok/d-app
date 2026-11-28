@@ -74,6 +74,32 @@ class _TrackDialogState extends State<_TrackDialog> {
     Navigator.pop(context);
   }
 
+  // törlés előtt megerősítés; a helyi fájlokat a szinkron távolítja el
+  Future<void> _confirmDelete() async {
+    final edit = widget.edit;
+    if (edit == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text("Dal törlése"),
+        content: Text("Törlöd a könyvtárból: „${edit.title}”? A gépről a következő szinkronnal tűnik el."),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text("Mégse"),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text("Törlés"),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    kMusic.store.removeTrack(edit);
+    Navigator.pop(context);
+  }
+
   InputDecoration _dec(String label, String hint) => InputDecoration(
         labelText: label,
         hintText: hint,
@@ -136,6 +162,12 @@ class _TrackDialogState extends State<_TrackDialog> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
+                  if (editing)
+                    TextButton(
+                      onPressed: _confirmDelete,
+                      child: Text("Törlés", style: TextStyle(color: cs.error)),
+                    ),
+                  const Spacer(),
                   TextButton(
                     onPressed: () => Navigator.pop(context),
                     child: const Text("Mégse"),

@@ -84,6 +84,15 @@ class _MusicPageState extends State<MusicPage> {
   // lista, Enter lejátszás, S keverés, R ismétlés, -/= hangerő, T tagek, / keresés.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
+    // ha szövegmező (keresés, tag-szerkesztő) a fókuszban, a betűk oda mennek;
+    // csak az Esc vissza viszi a fókuszt a listára
+    if (!_node.hasPrimaryFocus) {
+      if (event.logicalKey == LogicalKeyboardKey.escape) {
+        _node.requestFocus();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
     final hk = HardwareKeyboard.instance;
     if (hk.isControlPressed || hk.isAltPressed || hk.isMetaPressed) {
       return KeyEventResult.ignored;

@@ -133,6 +133,38 @@ class MusicStore extends ChangeNotifier {
     _changed();
   }
 
+  // Dal törlése a könyvtárból. A helyi fájlokat a következő szinkron távolítja el.
+  void removeTrack(MusicTrack t) {
+    tracks.remove(t);
+    _changed();
+  }
+
+  // A helyi mappában azokat a fájlokat törli, amelyekhez nincs dal a könyvtárban.
+  // Csak betöltés után fut, különben a teljes mappa törlődne.
+  Future<int> pruneLocal() async {
+    final d = _dir;
+    if (d == null || !loaded) return 0;
+    final keep = {for (final t in tracks) t.id};
+    var n = 0;
+    await for (final f in Directory(d).list()) {
+      if (f is! File) continue;
+      final name = f.uri.pathSegments.last;
+      final dot = name.indexOf(".");
+      final id = dot < 0 ? name : name.substring(0, dot);
+      if (!keep.contains(id)) {
+        try {
+          await f.delete();
+          n++;
+        } catch (_) {
+          // egy fájl hibája nem állítja le a többi törlését
+        }
+      }
+    }
+    _refreshLocal();
+    notifyListeners();
+    return n;
+  }
+
   void recordPlay(MusicTrack t) {
     t.plays++;
     _changed();
