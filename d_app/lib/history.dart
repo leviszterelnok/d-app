@@ -87,6 +87,23 @@ class HistSession {
 class JournalHistory {
   JournalHistory(); // alapkonstruktor (a fromJson mellett is kell)
 
+  int _loadedCount = 0; // a betöltéskor meglévő munkamenetek száma
+
+  // Az ebben a futásban létrejött munkamenet: ennek változásai nem látszanak.
+  bool isRunSession(String id) {
+    final i = sessions.indexWhere((s) => s.id == id);
+    return i >= _loadedCount;
+  }
+
+  // A futás előtti változások száma a sor előzményei elején.
+  int olderCount(List<HistChange> h) {
+    var n = 0;
+    while (n < h.length && !isRunSession(h[n].s)) {
+      n++;
+    }
+    return n;
+  }
+
   final List<HistSession> sessions = [];
   DateTime? lastChange;
   List<LineMeta> meta = [LineMeta()];
@@ -141,6 +158,7 @@ class JournalHistory {
     if (t is List) {
       h.tail = [for (final d in t) HistDeletion.fromJson(d as Map)];
     }
+    h._loadedCount = h.sessions.length;
     return h;
   }
 

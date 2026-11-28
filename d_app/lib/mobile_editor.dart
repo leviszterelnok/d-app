@@ -1334,22 +1334,31 @@ class _MobileEditorState extends State<MobileEditor>
             sep: true,
             label: st == null ? "" : fmtStamp(st)));
       }
-      if (meta.gap.isNotEmpty) {
-        out.add(_HistHit(top, lh, i, gap: true, added: false, meta: meta));
+      final gapOld = _olderGap(meta.gap);
+      if (gapOld.isNotEmpty) {
+        out.add(_HistHit(top, lh, i,
+            gap: true, added: false, meta: LineMeta(gap: gapOld)));
       }
-      if (meta.h.isNotEmpty) {
+      if (_hist.olderCount(meta.h) > 0) {
         out.add(_HistHit(top, lh, i,
             gap: false, added: meta.h.first.b == null, meta: meta));
       }
       start += lines[i].length + 1;
     }
-    if (_hist.tail.isNotEmpty) {
+    final tailOld = _olderGap(_hist.tail);
+    if (tailOld.isNotEmpty) {
       final end = tp.height + _textTop;
       out.add(_HistHit(end, lh, lines.length,
-          gap: true, added: false, meta: LineMeta(gap: _hist.tail)));
+          gap: true, added: false, meta: LineMeta(gap: tailOld)));
     }
     return out;
   }
+
+  // A futó munkamenetben törölt sorok nem látszanak.
+  List<HistDeletion> _olderGap(List<HistDeletion> g) => [
+        for (final d in g)
+          if (!_hist.isRunSession(d.s)) d,
+      ];
 
   void _onHistTap(double y) {
     _HistHit? best;
@@ -1397,14 +1406,18 @@ class _MobileEditorState extends State<MobileEditor>
   }
 
   // Egy sor előzményei: eredeti - [munkamenet] - a következő változat - ... - jelenlegi
+  // A futó munkamenet változásai kimaradnak; az utolsó látszó érték a futás előtti.
   List<Widget> _histRows(List<HistChange> h, String current) {
-    if (h.isEmpty) return const [];
+    final n = _hist.olderCount(h);
+    if (n == 0) return const [];
     final rows = <Widget>[_histText("eredeti", h.first.b ?? "(üres)")];
-    for (var k = 0; k < h.length; k++) {
+    for (var k = 0; k < n; k++) {
       final st = _hist.sessionStart(h[k].s);
       rows.add(_histStamp(st == null ? h[k].s : fmtStamp(st)));
-      if (k + 1 < h.length) {
+      if (k + 1 < n) {
         rows.add(_histText(null, h[k + 1].b ?? "(üres)"));
+      } else if (n < h.length) {
+        rows.add(_histText(null, h[n].b ?? "(üres)"));
       } else {
         rows.add(_histText(null, current));
       }
