@@ -186,6 +186,7 @@ class JournalHistory {
     var newTail = <HistDeletion>[];
     final pendGap = <HistDeletion>[];
     String? carrySess; // elválasztó, amelynek sora törlődött
+    int? firstTouch; // az első érintett sor (módosítás, hozzáadás vagy törlés helye)
     var ai = 0;
     var bi = 0;
 
@@ -204,6 +205,7 @@ class JournalHistory {
           ..gap = List<HistDeletion>.of(src.gap);
         if (a[oi] != b[ni]) {
           newMeta[ni].h = [...src.h, HistChange(sid, a[oi])];
+          firstTouch ??= ni;
         }
       }
       // törölt sorok: a következő megmaradt sor elé kerülnek
@@ -215,6 +217,7 @@ class JournalHistory {
             src.h.first.b == null &&
             src.h.first.s == sid;
         if (!addedNow) {
+          firstTouch ??= j < b.length ? j : b.length - 1;
           pendGap.add(HistDeletion(
             sid,
             a[oi],
@@ -227,6 +230,7 @@ class JournalHistory {
       // hozzáadott sorok
       for (var ni = bi + m; ni < j; ni++) {
         newMeta[ni].h = [HistChange(sid, null)];
+        firstTouch ??= ni;
       }
       if (k < a.length) {
         // megmaradt sor: a saját elválasztója és törlései + a gyűjtött törlések
@@ -250,8 +254,9 @@ class JournalHistory {
 
     // új munkamenet: elválasztó az első változott sor elé
     if (isNew && newMeta.isNotEmpty) {
-      var first = newMeta.indexWhere((n) => n.h.isNotEmpty);
+      var first = firstTouch ?? newMeta.indexWhere((n) => n.h.isNotEmpty);
       if (first < 0) first = 0;
+      if (first >= newMeta.length) first = newMeta.length - 1;
       var place = -1;
       for (var i = first; i < newMeta.length; i++) {
         if (newMeta[i].sess == null) {
