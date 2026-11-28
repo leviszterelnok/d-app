@@ -66,11 +66,6 @@ jobs:
       # a build-szám a run száma: ez a versionCode, és az app ezzel ellenőrzi a frissítést
       - run: flutter build apk --release --target-platform android-arm64 --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }}
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: d-app-release-apk
-          path: d_app/build/app/outputs/flutter-apk/app-release.apk
-
       - name: Kiadás (az app ebből frissít)
         uses: softprops/action-gh-release@v2
         with:
