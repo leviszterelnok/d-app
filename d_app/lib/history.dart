@@ -224,7 +224,11 @@ class JournalHistory {
           ..sess = src.sess
           ..gap = List<HistDeletion>.of(src.gap);
         if (a[oi] != b[ni]) {
-          newMeta[ni].h = [...src.h, HistChange(sid, a[oi])];
+          // ugyanabban a munkamenetben több szerkesztés egy bejegyzés marad
+          final sameRun = src.h.isNotEmpty && src.h.last.s == sid;
+          newMeta[ni].h = sameRun
+              ? List<HistChange>.of(src.h)
+              : [...src.h, HistChange(sid, a[oi])];
           firstTouch ??= ni;
         }
       }
@@ -238,11 +242,12 @@ class JournalHistory {
             src.h.first.s == sid;
         if (!addedNow) {
           firstTouch ??= j < b.length ? j : b.length - 1;
+          final sameRun = src.h.isNotEmpty && src.h.last.s == sid;
           pendGap.add(HistDeletion(
             sid,
             a[oi],
             oldSecs[oi],
-            [...src.h, HistChange(sid, a[oi])],
+            sameRun ? List<HistChange>.of(src.h) : [...src.h, HistChange(sid, a[oi])],
           ));
         }
         carrySess ??= src.sess;

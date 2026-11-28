@@ -82,6 +82,13 @@ class _MusicPageState extends State<MusicPage> {
 
   // Billentyűk: szóköz szünet, N/P következő/előző, ←/→ tekerés, ↑/↓ vagy J/K
   // lista, Enter lejátszás, S keverés, R ismétlés, -/= hangerő, T tagek, / keresés.
+  // igaz, ha egy szövegmező (keresés, tag-szerkesztő) a fókuszban van
+  bool _typing() {
+    final pf = FocusManager.instance.primaryFocus;
+    final ctx = pf?.context;
+    return ctx != null && ctx.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
     // ha szövegmező (keresés, tag-szerkesztő) a fókuszban, a betűk oda mennek;
@@ -154,7 +161,8 @@ class _MusicPageState extends State<MusicPage> {
           child: Listener(
             behavior: HitTestBehavior.translucent,
             onPointerDown: (_) {
-              if (!_searchNode.hasFocus) _node.requestFocus();
+              // szövegmezőbe koppintásnál a fókusz marad a mezőn (különben bezárul a billentyűzet)
+              if (!_typing()) _node.requestFocus();
             },
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
