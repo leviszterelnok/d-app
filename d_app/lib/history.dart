@@ -85,6 +85,8 @@ class HistSession {
 // A napló előzményei. A sorokkal párhuzamos `meta` lista; a mentéskor
 // a mentett és az új szöveg különbségéből épül.
 class JournalHistory {
+  JournalHistory(); // alapkonstruktor (a fromJson mellett is kell)
+
   final List<HistSession> sessions = [];
   DateTime? lastChange;
   List<LineMeta> meta = [LineMeta()];

@@ -1269,7 +1269,7 @@ class VimEditorState extends State<VimEditor> {
     );
   }
 
-  Widget _buildRow(int i, ColorScheme cs, int base) {
+  Widget _buildRow(int i, ColorScheme cs, int sessBase) {
     final isCur = i == _row;
     final isSec = _sec[i];
     final size = isSec ? _fontSize * 1.5 : _fontSize;
@@ -1281,7 +1281,7 @@ class VimEditorState extends State<VimEditor> {
       fontWeight: weight,
     );
     // az aktuális sor a legutolsó munkamenet kezdetétől számozódik
-    final num = isCur ? i - base + 1 : (i - _row).abs();
+    final num = isCur ? i - sessBase + 1 : (i - _row).abs();
     final gutterStyle = GoogleFonts.inter(
       fontSize: _fontSize,
       height: _lineHeight,
