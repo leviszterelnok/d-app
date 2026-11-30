@@ -6,3 +6,5 @@ const kQtaskPath = "appdata/napló/qtask.json";
 const kWaPath = "appdata/wa.bin";
 // A define-ok nyilvántartása (path, szín, tagek); a jelölés a naplóban van.
 const kDefinePath = "appdata/napló/define.json";
+// A feladatok listája (Feladatok lap, asztalon és mobilon).
+const kTasksPath = "appdata/feladat/tasks.json";

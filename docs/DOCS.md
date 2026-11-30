@@ -143,6 +143,19 @@ A define a főnaplóra mutató hivatkozás, nem másolat. A kód: `define_store.
 - **Mobil:** a sor jobb szélén pötty (módosítás), `+` (hozzáadás), `-` (törlés). Koppintásra lenyílik az előzmények listája.
 - **Ismert hiányosságok:** a mobil nézet nem rajzolja ki az elválasztókat; csak szövegváltozás számít módosításnak (szekció-jelölés-változás nem); a törölt sor a sor elé kerül, nem a pontos helyére.
 
+## Feladatok (`d_app/lib/tasks/`)
+
+Önálló lap (asztalon a lapok között, mobilon a parancs menüben a Zene és a Beállítások között). Ugyanaz az oldal mindkét platformon.
+
+- Fájlok: `tasks_model.dart` (modell, gyors bevitel elemzése, nézetek szűrése), `tasks_store.dart` (betöltés, mentés, visszavonás, `kTasks`), `tasks_page.dart` (oldal, billentyűk, szerkesztő lap).
+- Tárolás: `appdata/feladat/tasks.json` a Drive "D" mappájában (`kTasksPath`). Mentés 1 mp-es késleltetéssel.
+- Nézetek: **Ma** (határidő ma vagy korábbi, a lejártak is), **Közelgő** (jövőbeli határidő), **Mind** (minden nyitott), **Kész**. Címkére szűrés a címkesorral.
+- Gyors bevitel: a mező Enterrel ad hozzá. Jelölések: `#címke`, `!` / `!!` / `!!!` (prioritás), `@ma`, `@holnap`, `@2026-12-05` (határidő). Ma-nézetben a határidő alapból ma, címkeszűrőnél a címke alapból a szűrt címke.
+- Koppintás a körre: kész / nyitott. Koppintás a sorra: szerkesztő lap (cím, határidő, prioritás, címkék, törlés).
+- Törlés: mobilon balra húzással, asztalon `d`-vel; mindkettő visszavonható (`u`, vagy a felugró gomb).
+- Asztali billentyűk (ha a lap fókuszban van): `j`/`k` vagy nyilak: kijelölés; `h`/`l`: nézetváltás; `Space`/`x`: kész; `Enter`/`e`: szerkesztés; `d`/`Del`: törlés; `u`: visszavonás; `n`/`i`: gyors bevitel; `Esc`: vissza a listára.
+- Ismert hiányosságok: nincs keresés, nincs alfeladat és ismétlődő feladat, a több eszköz közti szinkron nem kezelt (utolsó mentés nyer).
+
 ## Build és futtatás
 
 ```sh

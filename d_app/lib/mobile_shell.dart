@@ -10,6 +10,7 @@ import "define_store.dart";
 import "mobile_editor.dart";
 import "music/music_page.dart";
 import "music/music_widgets.dart";
+import "tasks/tasks_page.dart";
 import "ui.dart";
 import "update.dart";
 
@@ -17,7 +18,7 @@ import "update.dart";
 // amiből lapot lehet váltani. A napló végig él (IndexedStack), így váltáskor
 // nem töltődik újra és nem vész el a szerkesztés.
 
-enum _Page { journal, settings, music }
+enum _Page { journal, settings, music, tasks }
 
 const double _handleHeight = 26; // a beállítások felső helye
 const double _panelRadius = 18;
@@ -123,6 +124,7 @@ class _MobileShellState extends State<MobileShell>
                 onChangePin: _changePin,
               ),
               MusicPage(drive: widget.drive),
+              TasksPage(drive: widget.drive, topInset: _handleHeight + 16),
             ],
           ),
           // mini lejátszó: a képernyő alján; a billentyűzet alatt és a zene-oldalon
@@ -267,6 +269,7 @@ class _PaletteCommand {
 const _kPaletteCommands = <_PaletteCommand>[
   _PaletteCommand(Icons.edit_note, "Napló", _Page.journal),
   _PaletteCommand(Icons.music_note_outlined, "Zene", _Page.music),
+  _PaletteCommand(Icons.checklist_rounded, "Feladatok", _Page.tasks),
   _PaletteCommand(Icons.settings_outlined, "Beállítások", _Page.settings),
 ];
 

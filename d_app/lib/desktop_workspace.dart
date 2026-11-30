@@ -10,6 +10,7 @@ import "cloud/drive_client.dart";
 import "config.dart";
 import "music/music_page.dart";
 import "music/music_widgets.dart";
+import "tasks/tasks_page.dart";
 import "vim_editor.dart";
 
 // Asztali munkaterület: csoportok, lapok, ablakok (osztott nézet) és a globális vim-sáv.
@@ -28,18 +29,20 @@ import "vim_editor.dart";
 //   Alt+c              az aktuális lap bezárása
 // A Napló egyszerre csak egyszer lehet nyitva. A tabsávon kattintva a lap az aktuális ablakba kerül.
 
-enum _Kind { journal, settings, music }
+enum _Kind { journal, music, tasks, settings }
 
 String _kindTitle(_Kind k) => switch (k) {
       _Kind.journal => "Napló",
       _Kind.settings => "Beállítások",
       _Kind.music => "Zene",
+      _Kind.tasks => "Feladatok",
     };
 
 IconData _kindIcon(_Kind k) => switch (k) {
       _Kind.journal => Icons.menu_book_outlined,
       _Kind.settings => Icons.settings_outlined,
       _Kind.music => Icons.music_note_outlined,
+      _Kind.tasks => Icons.checklist_rounded,
     };
 
 enum _Dir { left, down, up, right }
@@ -702,6 +705,7 @@ class _DesktopWorkspaceState extends State<DesktopWorkspace> {
           passKeys: () => _winPending,
         ),
       _Kind.music => MusicPage(drive: widget.drive),
+      _Kind.tasks => TasksPage(drive: widget.drive),
       _Kind.settings => _SettingsPage(
           active: tab.id == _focused,
           sel: _setSel,
