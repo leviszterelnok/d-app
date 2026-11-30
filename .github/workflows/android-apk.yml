@@ -69,8 +69,8 @@ jobs:
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then
-            echo "Hiányzik az ANDROID_KEYSTORE_B64 repo secret." >&2
-            exit 1
+            echo "Nincs ANDROID_KEYSTORE_B64 secret: debug kulccsal build (frissítés nem fog működni)." >&2
+            exit 0
           fi
           echo "$KEYSTORE_B64" | base64 -d > android/app/upload-keystore.jks
           printf '%s\n' \

@@ -1,6 +1,10 @@
 import "dart:convert";
+import "dart:io";
 
 import "package:flutter/material.dart";
+import "package:flutter/services.dart";
+import "package:http/http.dart" as http;
+import "package:path_provider/path_provider.dart";
 import "package:url_launcher/url_launcher.dart";
 
 import "cloud/http_client.dart";
@@ -49,9 +53,34 @@ Future<UpdateResult> checkForUpdate() async {
   );
 }
 
-// Az APK letöltése a böngészőben indul; a telepítést az Android utána kéri.
-Future<void> downloadUpdate(Uri url) =>
-    launchUrl(url, mode: LaunchMode.externalApplication);
+const _updaterChannel = MethodChannel("d_app/updater");
+
+// Androidon: letölti az APK-t az app saját cache-ébe, majd megnyitja a rendszer-telepítőt.
+// Más platformon (vagy ha a telepítő nem indul) a böngészős letöltés marad tartalékként.
+Future<String> downloadUpdate(Uri url, {void Function(double)? onProgress}) async {
+  if (!Platform.isAndroid) {
+    await launchUrl(url, mode: LaunchMode.externalApplication);
+    return "browser";
+  }
+  final dir = Directory("${(await getTemporaryDirectory()).path}/updates");
+  if (!await dir.exists()) await dir.create(recursive: true);
+  final file = File("${dir.path}/d-update.apk");
+  final req = http.Request("GET", url);
+  final res = await sharedHttp.send(req);
+  if (res.statusCode != 200) throw StateError("letöltés HTTP ${res.statusCode}");
+  final total = res.contentLength ?? 0;
+  var got = 0;
+  final sink = file.openWrite();
+  await for (final chunk in res.stream) {
+    sink.add(chunk);
+    got += chunk.length;
+    if (total > 0) onProgress?.call(got / total);
+  }
+  await sink.close();
+  final status = await _updaterChannel
+      .invokeMethod<String>("installApk", {"path": file.path});
+  return status ?? "started";
+}
 
 Future<void> runUpdateCheck(BuildContext context) async {
   final messenger = ScaffoldMessenger.of(context);
@@ -63,15 +92,21 @@ Future<void> runUpdateCheck(BuildContext context) async {
     final r = await checkForUpdate();
     if (!context.mounted) return;
     final url = r.apkUrl;
+    if (url == null) {
+      messenger.showSnackBar(SnackBar(content: Text(r.message)));
+      return;
+    }
+    messenger.showSnackBar(const SnackBar(
+      content: Text("Frissítés letöltése…"),
+      duration: Duration(seconds: 3),
+    ));
+    final status = await downloadUpdate(url);
+    if (!context.mounted) return;
     messenger.showSnackBar(SnackBar(
-      content: Text(r.message),
+      content: Text(status == "needs_permission"
+          ? "Engedélyezd az app telepítését ismeretlen forrásból, majd nyomd újra."
+          : "Telepítő megnyitva: ${r.message}"),
       duration: const Duration(seconds: 8),
-      action: url == null
-          ? null
-          : SnackBarAction(
-              label: "Letöltés",
-              onPressed: () => downloadUpdate(url),
-            ),
     ));
   } catch (e) {
     if (!context.mounted) return;
