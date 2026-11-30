@@ -25,7 +25,9 @@ Future<UpdateResult> checkForUpdate() async {
     headers: {"Accept": "application/vnd.github+json"},
   );
   if (res.statusCode == 404) {
-    return const UpdateResult("Még nincs kiadott verzió.");
+    return UpdateResult(
+      "A frissítés-ellenőrzés nem találja a kiadást (404). Telepített build: $kBuildNumber.",
+    );
   }
   if (res.statusCode != 200) {
     throw StateError("GitHub HTTP ${res.statusCode}");
@@ -34,13 +36,15 @@ Future<UpdateResult> checkForUpdate() async {
   final tag = (m["tag_name"] as String? ?? "").replaceFirst("build-", "");
   final latest = int.tryParse(tag) ?? 0;
   if (latest <= kBuildNumber) {
-    return UpdateResult("Naprakész (build $kBuildNumber).");
+    return UpdateResult(
+      "Naprakész. Telepített build: $kBuildNumber, legújabb kiadott: $latest.",
+    );
   }
   final assets = (m["assets"] as List? ?? const []).cast<Map<String, dynamic>>();
   final apks = assets.where((a) => (a["name"] as String).endsWith(".apk"));
   if (apks.isEmpty) throw StateError("A kiadásban nincs APK");
   return UpdateResult(
-    "Új verzió: build $latest",
+    "Új verzió: build $latest (telepített: $kBuildNumber)",
     apkUrl: Uri.parse(apks.first["browser_download_url"] as String),
   );
 }
