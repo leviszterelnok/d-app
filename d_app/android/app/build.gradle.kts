@@ -1,8 +1,19 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Release-aláírás: android/key.properties (a CI írja, git-ben nincs).
+// Ha nincs, a debug kulcs marad (helyi `flutter run --release`).
+// Fontos: a frissítéshez MINDIG ugyanaz a kulcs kell, különben az Android nem telepíti felül.
+val keystoreProps = Properties()
+val keystorePropsFile = rootProject.file("key.properties")
+val hasReleaseKey = keystorePropsFile.exists()
+if (hasReleaseKey) keystoreProps.load(FileInputStream(keystorePropsFile))
 
 android {
     namespace = "com.example.d_app"
@@ -29,11 +40,24 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            if (hasReleaseKey) {
+                keyAlias = keystoreProps["keyAlias"] as String
+                keyPassword = keystoreProps["keyPassword"] as String
+                storeFile = file(keystoreProps["storeFile"] as String)
+                storePassword = keystoreProps["storePassword"] as String
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseKey) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

@@ -59,3 +59,8 @@ target/
 
 # store.sh által generált kliens-titok
 d_app/lib/secret.dart
+
+# Release-aláírókulcs (CI írja a titkokból)
+d_app/android/key.properties
+*.jks
+*.keystore
