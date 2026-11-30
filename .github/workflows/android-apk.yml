@@ -60,6 +60,25 @@ jobs:
               f.write(f'const String kGoogleClientSecret = "{esc}";\n')
           PY
 
+      # Stabil release-aláírókulcs a GitHub titkaiból. Enélkül minden build más (debug) kulccsal
+      # készül, és az Android nem engedi felülírni a telepített appot (törölni kell, adat vész el).
+      - name: Release-aláírókulcs
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "Hiányzik az ANDROID_KEYSTORE_B64 repo secret." >&2
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > android/app/upload-keystore.jks
+          printf '%s\n' \
+            "storePassword=$KEYSTORE_PASS" \
+            "keyPassword=$KEYSTORE_PASS" \
+            "keyAlias=$KEY_ALIAS" \
+            "storeFile=upload-keystore.jks" > android/key.properties
+
       - run: flutter pub get
 
       # Csak arm64 (a mai telefonok ~99%-a): a négy ABI fordítása a leglassabb rész
