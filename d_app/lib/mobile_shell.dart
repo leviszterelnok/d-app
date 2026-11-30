@@ -41,7 +41,6 @@ class _MobileShellState extends State<MobileShell>
     vsync: this,
     duration: const Duration(milliseconds: 280),
   );
-  double _extent = 190; // a panel becsült magassága az ujj követéséhez
   final ValueNotifier<bool> _active = ValueNotifier(true); // görgetés / írás
   final MobileEditorController _editor = MobileEditorController();
 
@@ -80,28 +79,6 @@ class _MobileShellState extends State<MobileShell>
 
   void _closeMenu() => _settle(false);
 
-  // húzás: a panel követi az ujjat, elengedéskor a sebesség / a távolság dönt
-  void _dragStart(DragStartDetails d) {
-    _menu.stop();
-    if (_menu.isDismissed) FocusManager.instance.primaryFocus?.unfocus();
-  }
-
-  void _dragUpdate(DragUpdateDetails d) {
-    final v = _menu.value + d.delta.dy / _extent;
-    _menu.value = v < 0 ? 0 : (v > 1 ? 1 : v);
-  }
-
-  void _dragEnd(DragEndDetails d) {
-    final v = d.primaryVelocity ?? 0;
-    if (v > 350) {
-      _settle(true);
-    } else if (v < -350) {
-      _settle(false);
-    } else {
-      _settle(_menu.value > 0.4);
-    }
-  }
-
   void _go(_Page p) {
     setState(() => _page = p);
     _closeMenu();
@@ -123,7 +100,6 @@ class _MobileShellState extends State<MobileShell>
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final safeTop = MediaQuery.of(context).padding.top;
-    _extent = safeTop + _menuHeight;
     return PopScope(
       // vissza gomb: előbb a menüt zárja, a beállításokból a naplóra lép
       canPop: !_menuOpen && _page == _Page.journal,
@@ -159,18 +135,39 @@ class _MobileShellState extends State<MobileShell>
               bottom: MediaQuery.paddingOf(context).bottom + 8,
               child: MusicMiniBar(onOpen: () => _go(_Page.music)),
             ),
-          // lehúzó zóna: a képernyő felső sávjából indított lehúzás nyitja a
-          // menüt; a koppintás átmegy a szövegmezőnek
+          // menü gomb a felső sávban (jobbra): koppintásra alulról nyílik a menü
           Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            height: safeTop + 64,
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onVerticalDragStart: _dragStart,
-              onVerticalDragUpdate: _dragUpdate,
-              onVerticalDragEnd: _dragEnd,
+            right: 6,
+            top: safeTop + 4,
+            child: AnimatedBuilder(
+              animation: _menu,
+              builder: (_, __) => IgnorePointer(
+                ignoring: _menuOpen,
+                child: AnimatedOpacity(
+                  opacity: _menuOpen ? 0 : 1,
+                  duration: const Duration(milliseconds: 200),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainerHigh.withValues(alpha: 0.92),
+                      shape: BoxShape.circle,
+                      border:
+                          Border.all(color: Colors.white.withValues(alpha: 0.08)),
+                      boxShadow: softShadow(blur: 14, dy: 4, alpha: 0.35),
+                    ),
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: _openMenu,
+                        child: const Padding(
+                          padding: EdgeInsets.all(9),
+                          child: Icon(Icons.menu_rounded, size: 20),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
           // oldalsáv ikon: a naplón mindig látszik (zárt oldalsáv / menü esetén)
@@ -225,19 +222,21 @@ class _MobileShellState extends State<MobileShell>
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: _closeMenu,
-                      onVerticalDragStart: _dragStart,
-                      onVerticalDragUpdate: _dragUpdate,
-                      onVerticalDragEnd: _dragEnd,
                       child: ColoredBox(
                           color: Colors.black.withValues(alpha: 0.5 * t)),
                     ),
                   ),
-                  Positioned.fill(
-                    child: Center(
-                      child: Opacity(
-                        opacity: t,
-                        child: Transform.scale(
-                          scale: 0.96 + 0.04 * t,
+                  // a panel alulról csúszik fel
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: Transform.translate(
+                      offset: Offset(0, (1 - t) * (_menuHeight + 40)),
+                      child: SafeArea(
+                        top: false,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
                           child: _buildPanel(cs),
                         ),
                       ),
